@@ -1,0 +1,96 @@
+name: CI
+
+# Pull requests, dev and main run the quick set. The nightly run and the release call this file with full: true.
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+  workflow_call:
+    inputs:
+      full:
+        description: Test every supported Python and Node version, and build the image without a cache.
+        type: boolean
+        default: false
+      ref:
+        description: The branch to test. Empty means the commit that started the run.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported version and the one in the Dockerfile. The full set adds the rest.
+        python: ${{ fromJSON(inputs.full && '["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]' || '["3.9", "3.12"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install 'coverage[toml]>=7'
+      - run: python -m coverage run -m unittest discover -s tests
+      - run: python -m coverage json -o coverage.json
+      - run: python scripts/coverage_gate.py coverage.json
+
+  browser:
+    name: Browser code, Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(inputs.full && '["22", "24"]' || '["22"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm run coverage
+
+  scripts:
+    name: Shell scripts and workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - run: shellcheck -S warning setup.sh scripts/smoke_test.sh
+      - run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
+
+  install:
+    name: Install in Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - if: inputs.full
+        run: docker build --no-cache --pull .
+      - run: scripts/smoke_test.sh
+
+  # The one check that the branch rules require, so a change of the jobs above needs no change there.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [python, browser, scripts, install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done

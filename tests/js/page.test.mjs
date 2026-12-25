@@ -1,0 +1,164 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import { RANGES, TABS, pageTitle, rangeLabel } from '../../illuminate/web/js/format.js';
+import { morph } from '../../illuminate/web/js/morph.js';
+
+const page = readFileSync(new URL('../../illuminate/web/index.html', import.meta.url), 'utf8');
+
+// The bars must have their size before main.js runs, else the page below them moves.
+test('index.html holds the same tabs and ranges that main.js draws', () => {
+  assert.deepEqual([...page.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]), TABS);
+  // main.js redraws the buttons with the exact values, so the page may round them. The labels set the width.
+  const ranges = [...page.matchAll(/data-hours="([^"]+)">([^<]+)</g)];
+  assert.deepEqual(ranges.map((m) => m[2].trim()), RANGES.map(rangeLabel));
+  ranges.forEach((m, i) => assert.ok(Math.abs(Number(m[1]) - RANGES[i]) < 0.001, m[1]));
+});
+
+test('index.html names a description and an icon', () => {
+  assert.match(page, /<meta\s+name="description"\s+content="[^"]+"/);
+  assert.match(page, /<link rel="icon" href="\/static\/favicon\.svg"/);
+});
+
+test('the window title names the tab and the range; Settings has no range', () => {
+  assert.equal(pageTitle('Performance', 168), 'Illuminate - Performance - 7d');
+  assert.equal(pageTitle('Settings', 168), 'Illuminate - Settings');
+});
+
+// The parts of a DOM node that morph uses.
+class Node {
+  constructor(nodeName, { attrs = {}, children = [], text = '' } = {}) {
+    Object.assign(this, { nodeName, nodeType: nodeName === '#text' ? 3 : 1, attrs: { ...attrs }, childNodes: [], text, writes: 0 });
+    for (const child of children) this.append(child);
+  }
+  get attributes() { return Object.entries(this.attrs).map(([name, value]) => ({ name, value })); }
+  getAttribute(name) { return this.attrs[name] ?? null; }
+  hasAttribute(name) { return name in this.attrs; }
+  setAttribute(name, value) { this.attrs[name] = value; this.writes += 1; }
+  removeAttribute(name) { delete this.attrs[name]; }
+  get nodeValue() { return this.text; }
+  set nodeValue(value) { this.text = value; this.writes += 1; }
+  insertBefore(child, at) { child.parent = this; this.childNodes.splice(this.childNodes.indexOf(at), 0, child); }
+  isEqualNode(other) { return JSON.stringify(this.plain()) === JSON.stringify(other.plain()); }
+  plain() { return [this.nodeName, this.attrs, this.text, this.childNodes.map((c) => c.plain())]; }
+  append(child) { child.parent?.childNodes.splice(child.parent.childNodes.indexOf(child), 1); child.parent = this; this.childNodes.push(child); }
+  remove() { this.parent.childNodes.splice(this.parent.childNodes.indexOf(this), 1); this.parent = null; }
+  replaceWith(other) { const list = this.parent.childNodes; list[list.indexOf(this)] = other; other.parent = this.parent; this.parent = null; }
+}
+const el = (name, attrs, ...children) => new Node(name, { attrs, children });
+const text = (value) => new Node('#text', { text: value });
+
+test('morph changes text and attributes in place, so the elements stay', () => {
+  const value = text('10');
+  const span = el('SPAN', { class: 'a', title: 'old' }, value);
+  const root = el('DIV', {}, span);
+  morph(root, el('DIV', {}, el('SPAN', { class: 'b' }, text('11'))));
+  assert.equal(root.childNodes[0], span);
+  assert.equal(span.childNodes[0], value);
+  assert.equal(value.text, '11');
+  assert.deepEqual(span.attrs, { class: 'b' });
+});
+
+test('morph writes nothing when nothing changed', () => {
+  const value = text('10');
+  const root = el('DIV', { class: 'a' }, value);
+  morph(root, el('DIV', { class: 'a' }, text('10')));
+  assert.equal(root.writes + value.writes, 0);
+});
+
+test('morph adds, drops and replaces children', () => {
+  const root = el('UL', {}, el('LI', {}), el('LI', {}));
+  morph(root, el('UL', {}, el('P', {}), el('LI', {}), el('LI', {}, text('x'))));
+  assert.deepEqual(root.childNodes.map((n) => n.nodeName), ['P', 'LI', 'LI']);
+  morph(root, el('UL', {}));
+  assert.equal(root.childNodes.length, 0);
+});
+
+test('morph replaces a node of another kind', () => {
+  const root = el('DIV', {}, text('a'));
+  morph(root.childNodes[0], el('B', {}));
+  assert.equal(root.childNodes[0].nodeName, 'B');
+});
+
+test('morph leaves an opened <details> open', () => {
+  const details = el('DETAILS', { open: '' });
+  morph(details, el('DETAILS', {}));
+  assert.ok(details.hasAttribute('open'));
+});
+
+const names = (root) => root.childNodes.map((n) => n.getAttribute('id') ?? n.getAttribute('data-id') ?? n.getAttribute('data-key') ?? n.nodeName);
+
+test('morph keeps the elements around one that comes or goes', () => {
+  const [tiles, power] = [el('DIV', { id: 'tiles' }), el('DIV', { id: 'power' })];
+  const root = el('MAIN', {}, tiles, power);
+  morph(root, el('MAIN', {}, el('DIV', { id: 'tiles' }), el('DIV', { id: 'models' }), el('DIV', { id: 'power' })));
+  assert.deepEqual(names(root), ['tiles', 'models', 'power']);
+  assert.equal(root.childNodes[2], power);
+  morph(root, el('MAIN', {}, el('DIV', { id: 'power' })));
+  assert.deepEqual(root.childNodes, [power]);
+});
+
+test('morph does not turn one named element into another', () => {
+  const old = el('DETAILS', { 'data-id': 'a', open: '' });
+  const root = el('DIV', {}, old);
+  morph(root, el('DIV', {}, el('DETAILS', { 'data-id': 'b' })));
+  assert.deepEqual(names(root), ['b']);
+  assert.notEqual(root.childNodes[0], old);
+  assert.ok(!root.childNodes[0].hasAttribute('open'));
+  morph(root, el('DIV', {}, el('FIGURE', { 'data-key': 'decode' })));
+  assert.deepEqual(names(root), ['decode']);
+});
+
+test('morph leaves a part that scripts fill, and the size of a drawn canvas', () => {
+  const rows = el('SECTION', { id: 'running', 'data-live': '' }, el('TR', {}));
+  const canvas = el('CANVAS', { width: '900' });
+  const root = el('DIV', {}, rows, canvas);
+  morph(root, el('DIV', {}, el('SECTION', { id: 'running', 'data-live': '' }), el('CANVAS', {})));
+  assert.equal(rows.childNodes.length, 1);
+  assert.equal(canvas.getAttribute('width'), '900');
+});
+
+test('morph keeps what the user typed or chose until the data behind it changes', () => {
+  const input = Object.assign(el('INPUT', { value: 'a' }), { value: 'typed' });
+  const [one, two] = [el('OPTION', { selected: '' }), Object.assign(el('OPTION', {}), { selected: true })];
+  const root = el('DIV', {}, input, el('SELECT', {}, one, two));
+  const fresh = (value, first) => el('DIV', {}, el('INPUT', { value }), el('SELECT', {}, el('OPTION', first ? { selected: '' } : {}), el('OPTION', first ? {} : { selected: '' })));
+  morph(root, fresh('a', true));
+  assert.equal(input.value, 'typed');
+  assert.equal(one.selected, undefined);
+  one.selected = false;
+  two.selected = false;
+  morph(root, fresh('b', false));
+  assert.equal(input.value, 'b');
+  assert.equal(two.selected, true);
+});
+
+test('morph replaces a drawing as a whole, and only when it changed', () => {
+  const drawing = el('svg', {}, el('path', { d: 'M0 0' }));
+  const root = el('DIV', {}, drawing);
+  morph(root, el('DIV', {}, el('svg', {}, el('path', { d: 'M0 0' }))));
+  assert.equal(root.childNodes[0], drawing);
+  morph(root, el('DIV', {}, el('svg', {}, el('path', { d: 'M1 1' }))));
+  assert.notEqual(root.childNodes[0], drawing);
+});
+
+test('morph leaves the field in use alone and updates the rest', () => {
+  const doc = {};
+  const field = Object.assign(el('SELECT', { title: 'old' }), { ownerDocument: doc });
+  const list = el('UL', {}, el('LI', {}));
+  const search = Object.assign(el('DIV', { 'data-hold': '' }, list), { ownerDocument: doc, contains: (n) => n === list });
+  const value = text('1');
+  const root = el('DIV', {}, field, search, value);
+  const fresh = () => el('DIV', {}, el('SELECT', { title: 'new' }), el('DIV', { 'data-hold': '' }, el('UL', {})), text('2'));
+  doc.activeElement = field;
+  morph(root, fresh());
+  assert.equal(field.getAttribute('title'), 'old');
+  assert.equal(value.text, '2');
+  assert.equal(list.childNodes.length, 0); // the focus is elsewhere
+  list.append(el('LI', {}));
+  doc.activeElement = list;
+  morph(root, fresh());
+  assert.equal(field.getAttribute('title'), 'new');
+  assert.equal(list.childNodes.length, 1);
+});

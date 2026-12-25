@@ -1,0 +1,7 @@
+[
+  {"id": "radiance", "type": "radiance", "url": "http://127.0.0.1:8000", "api_key_env": "RADIANCE_API_KEY", "options": {"interval_s": 0.2}},
+  {"id": "llama", "type": "llamacpp", "url": "http://127.0.0.1:9931"},
+  {"id": "ollama", "type": "ollama", "url": "http://127.0.0.1:11434"},
+  {"id": "strata", "type": "strata", "url": "http://127.0.0.1:8095", "api_key_env": "STRATA_API_KEY"},
+  {"id": "basalt", "type": "basalt", "url": "http://127.0.0.1:8080", "api_key_env": "BASALT_API_KEY"}
+]

@@ -1,0 +1,233 @@
+"""System power estimate and the hardware collector loops.
+
+Measured: CPU packages (RAPL) and GPU board power (amdgpu and Intel hwmon, nvidia-smi).
+Modeled: motherboard allowance, RAM/NVMe/network/fans from activity proxies, PSU losses.
+"""
+from __future__ import annotations
+
+import logging
+import sqlite3
+import subprocess
+import time
+
+from . import db, readings, state, tiers
+from .hardware import activity as activity_mod
+from .hardware import bmc, gpupower, gpus as gpus_mod, hwmon, powercap
+from .stats import is_number
+
+log = logging.getLogger(__name__)
+
+INTERVAL_S = 5
+BMC_INTERVAL_S = 30
+
+# Watts at activity 0 and 1, and the value used when the activity input is missing.
+COMPONENT_RANGES = {'ram': (3, 20, 4), 'nvme': (.5, 8, .75), 'network': (3.5, 4.8, 4.15), 'fans': (2.6, 10.08, 3.6)}
+# Sum of the fallbacks. The "other components" setting is applied as an offset from this.
+FALLBACK_OTHER_W = 12.5
+
+# Cybenetics RM1000x ATX 3.1 report, 115 V: (DC output W, efficiency %).
+RM1000X_115V = ((19.982, 73.993), (39.993, 79.286), (59.993, 82.17), (79.937, 84.221), (99.993, 86.265),
+                (199.942, 90.006), (299.996, 91.444), (399.545, 91.504), (499.277, 91.237), (599.677, 90.776),
+                (699.541, 90.204), (799.571, 89.492), (899.373, 88.775), (999.365, 88.011))
+EFFICIENCY_MODES = ('rm1000x_115v', 'fixed', 'none')
+
+
+def component_power_model(activity: dict, board: float) -> dict:
+    """Activity proxies are not electrical measurements; they scale between idle and load watts."""
+    result: dict = {'board': board, 'missing': []}
+    for name, (low, high, fallback) in COMPONENT_RANGES.items():
+        value = activity.get(name)
+        if is_number(value) and 0 <= value <= 1:
+            result[name] = low + (high - low) * value
+        else:
+            result[name] = fallback
+            result['missing'].append(name)
+    return result
+
+
+def _watts_setting(value) -> bool:
+    return is_number(value) and 0 <= value <= 1000
+
+
+def valid_estimate_settings(data: dict) -> bool:
+    d = db.SETTING_DEFAULTS
+    board = data.get('estimate_board_w', d['estimate_board_w'])
+    other = data.get('estimate_other_w', d['estimate_other_w'])
+    efficiency = data.get('estimate_efficiency_pct', d['estimate_efficiency_pct'])
+    mode = data.get('estimate_efficiency_mode', d['estimate_efficiency_mode'])
+    return (mode in EFFICIENCY_MODES
+            and _watts_setting(board) and _watts_setting(other) and board + other <= 1000
+            and (efficiency is None or (is_number(efficiency) and 1 <= efficiency <= 100)))
+
+
+def rm1000x_efficiency(watts):
+    """Linear interpolation of the lab curve. None outside the measured range."""
+    points = RM1000X_115V
+    if not is_number(watts) or not points[0][0] <= watts <= points[-1][0]:
+        return None
+    for (x, y), (xx, yy) in zip(points, points[1:]):
+        if watts <= xx:
+            return y + (yy - y) * (watts - x) / (xx - x)
+    return None  # pragma: no cover - unreachable: the range check above covers the last point
+
+
+def system_estimate(cpu, gpus, other, efficiency):
+    """DC and wall watts from the CPU and the GPUs that report, or None without a CPU reading."""
+    if not valid_estimate_settings({'estimate_board_w': 0, 'estimate_other_w': other,
+                                    'estimate_efficiency_pct': efficiency}):
+        return None
+    if not is_number(cpu) or cpu < 0:
+        return None
+    if any(not is_number(g.get('watts')) or g['watts'] < 0 for g in gpus):
+        return None
+    if len({g.get('device') for g in gpus}) != len(gpus):
+        return None
+    dc = cpu + sum(g['watts'] for g in gpus) + other
+    if not is_number(dc):
+        return None
+    ac = dc / (efficiency / 100) if efficiency is not None else None
+    if ac is not None and not is_number(ac):
+        return None
+    return {'dc_w': dc, 'ac_w': ac}
+
+
+def silent_cards(cards, gpus) -> list[str]:
+    """A warning for each discovered card that has no power reading."""
+    reporting = {g.get('device') for g in gpus}
+    names = [c.get('name') or c['pci_address'] for c in cards]
+    warnings = []
+    for card, name in zip(cards, names):
+        if card['pci_address'] not in reporting:
+            label = f'{name} ({card["pci_address"]})' if names.count(name) > 1 else name
+            warnings.append(f'Card {label} is not reporting power usage, estimates may not be accurate.')
+    return warnings
+
+
+def estimate_issues(cpu, domains, powercap_errors, dc, mode, efficiency) -> list[str]:
+    """Plain reasons why the wall estimate is missing, shown on the dashboard."""
+    issues = []
+    if cpu is None:
+        if any('permission' in e.lower() for e in powercap_errors):
+            issues.append('CPU power unavailable: permission denied reading RAPL energy counters.')
+        elif not any(d['name'].startswith('package-') for d in domains):
+            issues.append('CPU power unavailable: no RAPL package counters found.')
+        else:
+            issues.append('CPU power: waiting for a second counter reading.')
+    if dc is not None and mode == 'rm1000x_115v' and efficiency is None:
+        issues.append(f'DC load {dc:.0f} W is outside the PSU curve (20 to 999 W).')
+    return issues
+
+
+def meter_rest(meter, cpu, gpus):
+    """(watts the CPU and GPUs do not explain, issues) for a whole-system meter reading."""
+    if meter is None:
+        return None, ['The selected power meter has no reading.']
+    known = system_estimate(cpu, gpus, 0, None)
+    if not known:
+        return None, []  # estimate_issues names the missing reading
+    if meter < known['dc_w']:
+        return None, [f'The power meter reads less than the CPU and GPUs together '
+                      f'({meter:.0f} W against {known["dc_w"]:.0f} W).']
+    return meter - known['dc_w'], []
+
+
+class HardwareSampler:
+    """One 5-second hardware tick: CPU, GPUs, component activity, estimate, selected sensor."""
+
+    def __init__(self, sys_root: str = '/sys'):
+        self.sys_root = sys_root
+        self.tracker = powercap.Tracker()
+        self.counters: dict = {}
+        self.gpu_power = gpupower.GpuPower(sys_root)
+
+    def sample(self, now: float, settings: dict) -> dict:
+        counters, errors = powercap.read_powercap(self.sys_root)
+        domains = self.tracker.update(counters, now)
+        sensors = hwmon.power_sensors(self.sys_root)
+        gpus, gpu_errors = self.gpu_power.read(now, sensors)
+        cpu = powercap.cpu_package_watts(domains)
+        activity, self.counters = activity_mod.component_activity(self.counters, now, self.sys_root)
+
+        board = settings['estimate_board_w']
+        cards = gpus_mod.cached()
+        mode = settings['estimate_efficiency_mode']
+        components = component_power_model(activity, board)
+        components['activity'] = activity
+        components['adjustment_w'] = settings['estimate_other_w'] - FALLBACK_OTHER_W
+        other = max(0, sum(components[k] for k in COMPONENT_RANGES) + components['adjustment_w'])
+
+        estimate = system_estimate(cpu, gpus, board + other, None)
+        dc = estimate['dc_w'] if estimate else None
+        if mode == 'fixed':
+            efficiency = settings['estimate_efficiency_pct']
+        elif mode == 'rm1000x_115v' and dc is not None:
+            efficiency = rm1000x_efficiency(dc)
+        else:
+            efficiency = None
+        ac = dc / (efficiency / 100) if dc is not None and efficiency else None
+        components['issues'] = (estimate_issues(cpu, domains, errors, dc, mode, efficiency)
+                                + silent_cards(cards, gpus) + gpu_errors)
+
+        selected = settings['power_sensor']
+        matches = [s for s in sensors if s['id'] == selected] if selected else []
+        if selected:
+            # A whole-system meter replaces the model: nothing is assumed, and its reading is the wall power.
+            watts = matches[0]['watts'] if len(matches) == 1 else None
+            ac = watts if is_number(watts) and watts >= 0 else None
+            other, issues = meter_rest(ac, cpu, gpus)
+            board = efficiency = dc = None
+            # The meter includes every card, so a card without a reading needs no warning here.
+            components = {'source': 'meter', 'issues': issues + estimate_issues(cpu, domains, errors, None, 'none', None)}
+        with db.connect() as c:
+            readings.write_powercap(c, now, domains)
+            readings.write_estimate(c, now, cpu, gpus, board, other, len(cards), efficiency, dc, ac, components)
+            readings.prune(c, now)
+            if len(matches) == 1:
+                c.execute('INSERT OR REPLACE INTO power_readings VALUES (?,?,?)', (now, selected, matches[0]['watts']))
+            # The previous minute too: its last energy segment ends with this reading.
+            tiers.hw_refresh(c, now - 60, now + 1)
+
+        state.status['powercap_error'] = '; '.join(errors) or None
+        state.status['powercap_domains'] = [d['name'] for d in domains]
+        if selected and len(matches) != 1:
+            state.status['power_error'] = 'Selected sensor is unavailable or ambiguous; select it again.'
+        else:
+            state.status['power_error'] = None
+        return {'cpu_w': cpu, 'gpus': gpus, 'dc_w': dc, 'ac_w': ac, 'components': components}
+
+
+def _engine_quiet(now: float) -> bool:
+    """A server collector already wakes clients every few seconds; only notify when none does."""
+    return not any(v.status.get('ok') and now - v.status.get('last', 0) <= 10 for v in state.views())
+
+
+def collect_hardware_forever(sampler: HardwareSampler | None = None):
+    sampler = sampler or HardwareSampler()
+    while True:
+        try:
+            now = time.time()
+            sampler.sample(now, db.settings())
+            if _engine_quiet(now):
+                state.stream.notify()
+        except (OSError, sqlite3.Error, ValueError) as e:
+            state.status['powercap_error'] = str(e)
+            log.warning('hardware collector: %s', e)
+        except Exception as e:  # unexpected sensor or settings data must not stop the thread
+            state.status['powercap_error'] = f'{type(e).__name__}: {e}'
+            log.exception('hardware collector failed')
+        time.sleep(INTERVAL_S)
+
+
+def collect_bmc_forever():
+    while True:
+        try:
+            sensors = bmc.read_sensors()
+            now = time.time()
+            with db.connect() as c:
+                readings.write_bmc(c, now, sensors)
+            state.status.update(bmc_error=None, bmc_last=now)
+            if _engine_quiet(now):
+                state.stream.notify()
+        except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error) as e:
+            state.status['bmc_error'] = str(e)
+        time.sleep(BMC_INTERVAL_S)

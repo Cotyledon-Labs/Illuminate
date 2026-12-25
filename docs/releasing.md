@@ -1,0 +1,60 @@
+# Branches, checks and releases
+
+For maintainers of [Cotyledon-Labs/Illuminate](https://github.com/Cotyledon-Labs/Illuminate). You need admin rights on the repository. The commands use the [GitHub CLI](https://cli.github.com) (`gh`).
+
+## Branches
+
+- `main` holds the newest release. The install command in the README clones it.
+- `dev` holds the work for the next version.
+
+Work goes from a branch of its own into `dev`, through a pull request. The pull request needs a green "CI passed" and the approval of a code owner. [CODEOWNERS](../.github/CODEOWNERS) names the code owners.
+
+Organization owners need no approval. They still need a pull request and a green "CI passed", and they cannot push to `dev` directly.
+
+Nobody can merge or push into `main`. Only the Release workflow changes it: it moves `main` forward to the commit of `dev` that it tested.
+
+## Checks
+
+| Workflow | When it runs | What it does |
+| --- | --- | --- |
+| [ci.yml](../.github/workflows/ci.yml) | Each pull request, and each push to `dev` or `main` | Tests and coverage gates on Python 3.9 and 3.12 and on Node 22. Checks the shell scripts and the workflows. Sets up Illuminate in Docker and opens the dashboard. |
+| [nightly.yml](../.github/workflows/nightly.yml) | Each night at 07:17 UTC, or by hand | The checks of `ci.yml` on `main` and on `dev`, with Python 3.9 to 3.14 and Node 22 and 24. Also builds the image without a cache. |
+| [release.yml](../.github/workflows/release.yml) | By hand | The same full checks on `dev`, then the release. |
+
+The job "CI passed" succeeds only when every other job of `ci.yml` succeeds. The branch rules require that one job.
+
+GitHub disables the nightly run of a public repository after 60 days without activity. To start it again, open the workflow on the **Actions** tab and enable it.
+
+To run the Docker check on your computer, run `scripts/smoke_test.sh`. It stops if a container named `illuminate` exists. It builds the image under the current version's name, so it replaces a local image of that version.
+
+## Make a release
+
+A release is a tag with release notes. It has no files of its own. The version is in three files, and `scripts/release.py` changes all of them. In these steps, `1.1.0` is an example.
+
+1. On a new branch from `dev`, run `python3 scripts/release.py bump 1.1.0`. Merge the change into `dev` with a pull request.
+2. Start the release from `dev`:
+
+   ```sh
+   gh workflow run release.yml -R Cotyledon-Labs/Illuminate --ref dev -f version=1.1.0
+   ```
+
+   You can also start it on the **Actions** tab. Choose **Release**, then **Run workflow**. Choose the branch `dev` and type the version.
+
+3. When the checks are green, the run waits for your approval. Open the run and approve it.
+
+The workflow then moves `main` to the tested commit and creates the tag `v1.1.0` and the release. GitHub writes the release notes from the merged pull requests, and you can edit them on the release page.
+
+The workflow stops before the checks in these cases:
+
+- It does not run from `dev`.
+- The version is not the one in `dev`.
+- That version is released already.
+- `main` holds commits that `dev` does not have.
+
+The last step clones the new tag and sets it up without starting it. If only that step fails, the release exists already.
+
+## Branch rules
+
+The files in [.github/rulesets/](../.github/rulesets/) hold the rules for `main`, `dev` and the version tags. GitHub does not read these files by itself. After you edit one, change the rule on GitHub too.
+
+The Release workflow pushes to `main` with a deploy key. The rules for `main` let every deploy key with write access push, so do not add another one.

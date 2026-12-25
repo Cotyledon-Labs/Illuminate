@@ -1,0 +1,335 @@
+:root {
+  --bg: #0b1017;
+  --panel: #111925;
+  --panel-2: #162130;
+  --border: #223044;
+  --text: #e6edf5;
+  --muted: #8fa1b5;
+  --accent: #5aa9ff;
+  --amber: #f5b84d;
+  --green: #3ecf8e;
+  --red: #f06a6a;
+  --radius: 10px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+a { color: var(--accent); }
+code, pre { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow: auto; max-height: 320px; white-space: pre-wrap; word-break: break-word; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
+h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .04em; }
+.muted { color: var(--muted); }
+.amber { color: var(--amber); }
+.empty, .loading { color: var(--muted); padding: 8px 0; margin: 0; }
+
+/* Header and toolbar */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--panel);
+  position: sticky; top: 0; z-index: 5;
+}
+#servers { min-height: 30px; display: flex; align-items: center; }  /* the server list arrives after the first paint */
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .01em; }
+.logo { width: 12px; height: 12px; border-radius: 3px; background: linear-gradient(135deg, var(--accent), var(--green)); align-self: center; }
+.status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.dot.ok { background: var(--green); box-shadow: 0 0 0 3px rgba(62, 207, 142, .15); }
+.dot.bad { background: var(--red); box-shadow: 0 0 0 3px rgba(240, 106, 106, .15); }
+
+.toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  max-width: 1500px; margin: 0 auto; padding: 14px 24px 0;
+}
+.toolbar-right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.tabs, .segmented { display: flex; flex-wrap: wrap; gap: 2px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+
+button, .button {
+  font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 12px; cursor: pointer; text-decoration: none; display: inline-block;
+}
+button:hover:not(:disabled), .button:hover { border-color: #33465f; background: #1b2940; }
+button:disabled { opacity: .45; cursor: default; }
+.tabs button, .segmented button { background: none; border: 0; color: var(--muted); padding: 6px 12px; }
+.tabs button.on, .segmented button.on { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+button.primary { background: #1d4f86; border-color: #2a65a6; }
+button.primary:hover { background: #245c9b; }
+button.ghost { background: var(--panel); }
+
+/* A phone: the status has its own line of fixed height, so a longer text does not push the page down. */
+@media (max-width: 600px) {
+  .topbar { flex-wrap: wrap; row-gap: 4px; }
+  .status { flex-basis: 100%; min-width: 0; height: 20px; white-space: nowrap; overflow: hidden; }
+}
+
+/* Layout */
+main, .filters { max-width: 1500px; margin: 14px auto; padding: 0 24px 40px; }
+/* A card has its border at its edge, so it is narrower than main by main's side padding, to line up with the content. */
+.card.filters { padding: 22px 20px 18px; margin: 14px auto 0; width: calc(100% - 48px); max-width: 1452px; }  /* .card would reset the margin */
+@media (max-width: 960px) { .card.filters { width: calc(100% - 24px); } }
+/* Same height as the tab and range bars next to it; the chevron points down when closed, up when open. */
+#filterToggle { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 8px; line-height: 20px; }
+#filterToggle .chevron { width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+#filterToggle.open { border-color: #33465f; background: var(--panel-2); }
+#filterToggle.open .chevron { transform: translateY(2px) rotate(-135deg); }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.grid > .card { margin: 0; }
+@media (max-width: 960px) { .grid { grid-template-columns: 1fr; } main, .toolbar { padding-left: 12px; padding-right: 12px; } }
+h2.group { margin: 26px 0 10px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 0 0 14px; min-width: 0; }
+
+/* KPI tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.tile-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.tile-value { font-size: 26px; font-weight: 650; line-height: 1.15; }
+.tile-value small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.tile-sub { color: var(--muted); font-size: 12px; }
+.tile.warn { border-color: rgba(245, 184, 77, .45); }
+.tile.warn .tile-value { color: var(--amber); }
+
+/* Charts */
+.chart { margin: 0; }
+.chart figcaption { display: flex; justify-content: space-between; align-items: baseline; }
+.chart .title { font-weight: 600; }
+.chart .unit { color: var(--muted); font-size: 12px; }
+.chart .stats { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
+.chart .stats b { color: var(--text); font-weight: 600; }
+.chart canvas { width: 100%; height: 200px; display: block; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.sw.blue { background: var(--accent); }
+.sw.amber { background: var(--amber); }
+.tooltip { position: fixed; z-index: 10; pointer-events: none; background: #0d1520; border: 1px solid #33465f; border-radius: 6px; padding: 8px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); max-width: min(480px, 90vw); overflow-wrap: anywhere; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; white-space: nowrap; }
+th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--text); }
+/* Statistics: the four number columns share their width equally; the metric name takes the rest. */
+table.stats { table-layout: fixed; }
+table.stats th:nth-child(n+3), table.stats td:nth-child(n+3) { width: 130px; }
+table.stats .unit { width: 90px; text-align: left; color: var(--muted); }
+/* The two tables on the Requests tab line up: the first column's text starts under the card title and the last column's
+   text ends at the card's right padding (the row lines still run the full width). */
+table.stats th:first-child, table.stats td:first-child, table.finished th:first-child, table.finished td:first-child { padding-left: 0; }
+table.stats th:last-child, table.stats td:last-child, table.finished th:last-child, table.finished td:last-child { padding-right: 0; }
+/* Finished requests: one width per column, in the order of requests.js KEYS. Headers stay on one line; the table scrolls
+   sideways in a narrow window, and in a wide one the extra width is shared in proportion. */
+table.finished { table-layout: fixed; }
+table.finished th, table.finished td { padding-left: 6px; padding-right: 6px; }
+table.finished th:nth-child(1) { width: 72px; }
+table.finished th:nth-child(2) { width: 200px; }
+table.finished th:nth-child(3) { width: 112px; }
+table.finished th:nth-child(4) { width: 96px; }
+table.finished th:nth-child(5) { width: 90px; }
+table.finished th:nth-child(6) { width: 96px; }
+table.finished th:nth-child(7) { width: 100px; }
+table.finished th:nth-child(8) { width: 108px; }
+table.finished th:nth-child(9) { width: 108px; }
+table.finished th:nth-child(10) { width: 104px; }
+table.finished th:nth-child(11) { width: 84px; }
+/* The (i) beside a card title: its text shows on hover or keyboard focus. */
+.info { position: relative; display: inline-block; width: 16px; height: 16px; margin-left: 6px; color: var(--muted); vertical-align: -2px; cursor: help; }
+.info svg { display: block; }
+.info:hover, .info:focus-visible { color: var(--text); outline: none; }
+.info:hover::after, .info:focus-visible::after { content: attr(data-tip); position: absolute; z-index: 10; left: -4px; top: 24px; width: 460px; max-width: 80vw;
+  padding: 10px 12px; background: #0d1520; border: 1px solid #33465f; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  color: var(--text); font-size: 12px; font-weight: 400; font-style: normal; line-height: 1.5; text-align: left; white-space: pre-line; }
+.push { margin-left: auto; }
+tbody tr:hover { background: rgba(255, 255, 255, .02); }
+h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--muted); }
+table.concurrency th[colspan] { text-align: center; }
+table.concurrency .group-start { border-left: 2px solid var(--border); padding-left: 14px; }
+table.concurrency td { vertical-align: top; padding-top: 7px; padding-bottom: 7px; }
+table.concurrency td.level { font-weight: 600; text-align: center; }
+table.concurrency tbody tr:nth-child(even) { background: rgba(255, 255, 255, .025); }
+table.concurrency td small { display: block; font-size: 11px; color: var(--muted); }
+.concurrency-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+.concurrency-tables > .table-wrap + .table-wrap { border-left: 1px solid var(--border); padding-left: 32px; }
+@media (max-width: 1200px) { .concurrency-tables { grid-template-columns: 1fr; } .concurrency-tables > .table-wrap + .table-wrap { border-left: 0; padding-left: 0; } }
+table.kv td:last-child { text-align: left; white-space: normal; word-break: break-word; }
+table.kv td:first-child { color: var(--muted); width: 40%; }
+td.wrap { white-space: normal; text-align: left; }
+.table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 8px; }
+.tag { padding: 2px 8px; border-radius: 99px; font-size: 12px; background: var(--panel-2); }
+.tag.upgrade { color: #fb923c; } .tag.config { color: #34d3e6; } .tag.restart, .tag.first-observed { color: #b18cff; }
+
+/* Settings changes: long keys and values are cut off and show in full on hover (changes.js mountClips). */
+.clip { display: inline-block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.clip.key { max-width: 380px; }
+.table-tools .push { display: flex; gap: 8px; }
+table.changes tr.is-hidden td { color: var(--muted); }
+table.changes button.trash { padding: 6px 9px; line-height: 0; vertical-align: middle; color: var(--red); }
+table.changes tr.draft input { width: 100%; text-align: right; }
+table.changes tr.draft input[type="datetime-local"] { width: auto; text-align: left; }
+
+/* Forms */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: end; }
+label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 12px; }
+.table-tools label { flex-direction: row; align-items: center; gap: 8px; }
+input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid #2c3d54; border-radius: 6px; padding: 7px 9px; min-width: 0; }
+input:focus, select:focus { outline: 2px solid rgba(90, 169, 255, .45); outline-offset: 0; border-color: var(--accent); }
+.filters .form-grid :is(input, select, button) { height: 36px; }  /* browsers size each kind of field differently */
+select:disabled { opacity: .45; }
+.setting-filters { margin-top: 14px; }
+/* A search box with its list of matches (combo.js). The list scrolls, so hundreds of names stay on screen. */
+.combo { position: relative; display: flex; flex-direction: column; gap: 5px; }
+.combo ul { position: absolute; top: 100%; left: 0; right: 0; z-index: 15; max-height: 320px; overflow-y: auto; margin: 4px 0 0; padding: 4px; list-style: none;
+  background: #0d1520; border: 1px solid #33465f; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.combo li { padding: 5px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+.combo li:hover { background: var(--panel-2); }
+.combo li.on { background: #1d4f86; }
+.combo li.none { color: var(--muted); cursor: default; }
+
+.setting-filters ul#fSettingList { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.setting-filters ul#fSettingList li { display: flex; align-items: center; gap: 6px; }
+.form-grid + .form-grid { margin-top: 12px; }
+.form-grid.half { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.form-grid.quarters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 960px) { .form-grid.quarters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.form-grid[hidden] { display: none; }
+.save-bar { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.save-bar button { padding-left: 24px; padding-right: 24px; }
+.save-bar button:disabled { opacity: .45; cursor: default; }
+.save-status:empty { display: none; }
+main:has(.save-bar) { padding-bottom: 96px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.save-status.ok { color: var(--green); } .save-status.bad { color: var(--red); }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--accent); }
+/* A card with the usual title that opens and closes: the title is the summary, so it sits where other cards' titles do. */
+.card.collapsible details { margin: 0; }
+.card.collapsible summary { color: inherit; list-style: none; display: flex; align-items: center; gap: 8px; }
+.card.collapsible summary::-webkit-details-marker { display: none; }
+.card.collapsible summary::before { content: '▸'; color: var(--accent); }
+.card.collapsible details[open] summary::before { content: '▾'; }
+.card.collapsible summary h2 { margin: 0; }
+.card.collapsible details[open] summary { margin-bottom: 12px; }
+details p { color: var(--muted); }
+.hint { border-left: 3px solid var(--amber); padding: 4px 12px; margin-top: 14px; }
+
+/* Power */
+.power-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 24px; }
+.power-head .big { font-size: 34px; font-weight: 650; }
+.power-head .unit { color: var(--muted); }
+.power-meta { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--muted); }
+.power-meta b { color: var(--text); }
+.issues { margin: 12px 0 0; padding: 10px 12px 10px 28px; border: 1px solid rgba(245, 184, 77, .35); background: rgba(245, 184, 77, .06); border-radius: 8px; color: var(--amber); }
+.stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 16px 0 10px; background: var(--panel-2); }
+.stack span { display: block; height: 100%; }
+.legend-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--muted); }
+.legend-list b { color: var(--text); font-weight: 600; margin-left: 4px; }
+.pop-host { position: relative; cursor: help; border-bottom: 1px dotted var(--muted); }
+.pop { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; min-width: 260px; padding: 8px 10px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
+.pop-host:hover .pop, .pop-host:focus .pop { display: block; }
+.pop dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
+.pop dt { color: var(--muted); }
+.pop dd { margin: 0; color: var(--text); font-family: ui-monospace, monospace; white-space: nowrap; }
+
+/* Memory */
+.layers { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
+.layer { background: var(--panel-2); border-radius: 6px; padding: 6px 8px; }
+.layer small { color: var(--muted); }
+.meter { height: 5px; background: var(--bg); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+.meter span { display: block; height: 100%; }
+#tiermap { width: 100%; height: 150px; image-rendering: pixelated; margin-top: 8px; border-radius: 4px; }
+
+/* SVG request plots */
+svg.plot { width: 100%; height: auto; }
+svg.plot circle, svg.plot rect { fill: var(--accent); }
+svg.plot text { fill: var(--muted); font-size: 10px; }
+svg.plot .axis { stroke: #3a4b61; fill: none; }
+svg.plot .grid-line { stroke: var(--border); stroke-width: .5; fill: none; }
+
+/* Running requests (livetable.js): a table in the style of the other tables, with one line per slot. The legend
+   shares the title line, so the table starts right under it. */
+.live-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; margin-bottom: 6px; }
+.live-title h2 { margin: 0; }
+table.live { table-layout: fixed; border-collapse: separate; border-spacing: 0; }  /* collapsed borders give rows fractional heights */
+table.live td { padding-top: 6px; padding-bottom: 6px; line-height: 20px; }  /* 20px: the height of the bar, so no text makes a line taller */
+/* One height for every line (bar 20 + padding 12 + border 1), so a request entering a slot or the queue folding never shifts the rows. */
+table.live tbody tr { height: 33px; }
+table.live th.live-tokens, table.live td.live-tokens, table.live .live-id, table.live .live-phase { text-align: left; }
+table.live tbody tr:nth-child(even) { background: rgba(255, 255, 255, .025); }
+/* Fixed widths: a number keeps its place while it counts, and a hidden timer does not move the others.
+   Timers fit "59.9 s" and "99:59" (livetable.js clockText); tok/s fits "1,234". */
+table.live .live-slot { width: 64px; }
+table.live[data-several="1"] .live-slot { width: 130px; }
+table.live .live-id { width: 96px; }
+table.live .live-phase { width: 84px; }
+table.live .live-tps { width: 72px; }
+table.live .live-timer, table.live .live-age { width: 78px; }
+/* The phase timers are one group, as in the concurrency tables; Total is their sum. */
+table.live .timer-wait { border-left: 2px solid var(--border); }
+td.live-slot, td.live-id { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+td.live-phase { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.phase-prefill td.live-phase { color: var(--accent); }
+.phase-decode td.live-phase { color: var(--green); }
+.phase-preempted td.live-phase { color: var(--amber); }
+/* A free slot: the slot number and "free", without a bar. */
+.phase-free td.live-slot, .phase-free td.live-phase { opacity: .6; }
+.phase-free .live-bar { visibility: hidden; }
+.live-legend { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.live-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.live-bar { position: relative; display: flex; height: 20px; border-radius: 4px; background: var(--panel-2); overflow: hidden; border: 1px solid var(--border); }
+.live-seg { flex: none; height: 100%; }
+.seg-cached { background: var(--amber); opacity: .45; }
+.seg-fresh { background: var(--accent); opacity: .7; }
+.seg-out { background: var(--green); opacity: .75; }
+/* Stripes move on the part that is growing: new prompt tokens in prefill, output in decode. */
+.phase-prefill .seg-fresh, .phase-decode .seg-out { background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,.18) 0 6px, transparent 6px 12px); background-size: 17px 17px; animation: live-stripes .6s linear infinite; }
+.phase-decode .seg-out { min-width: 2px; }
+.live-label { position: absolute; left: 0; top: 0; padding: 0 8px; font-size: 11px; line-height: 18px; color: var(--text); white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.timer-wait, td.live-age { color: var(--muted); }
+.timer-new { color: var(--accent); }
+.timer-out { color: var(--green); }
+/* One soft off-white pulse over a bar that another request has taken over. */
+.live-flash { position: absolute; inset: 0; background: #dbe4f0; opacity: 0; pointer-events: none; animation: live-flash .4s ease-in-out; }
+@keyframes live-flash { 40% { opacity: .8; } }
+/* A queued request has a slot to wait for: its line keeps a dim, dashed bar until admission. */
+.phase-waiting .live-bar, .phase-preempted .live-bar { border-style: dashed; opacity: .6; }
+/* The waiting summary under the slot lines: one fixed-height line that expands to list the queue. */
+table.live tr.live-waiting { cursor: pointer; user-select: none; }
+table.live tr.live-waiting td { text-align: left; color: var(--muted); font-size: 12px; vertical-align: middle; }
+table.live tr.live-waiting:hover td, table.live tr.live-waiting[data-open="1"] td { color: var(--text); }
+table.live tr.live-waiting:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+@keyframes live-stripes { to { background-position: 17px 0; } }
+@media (prefers-reduced-motion: reduce) { .live-seg { animation: none !important; } }
+@media (max-width: 960px) { table.live .live-timer, table.live .live-age { display: none; } }
+/* A phone: narrow text columns, so that the token bar keeps most of the line. */
+@media (max-width: 600px) {
+  table.live th, table.live td { padding-left: 4px; padding-right: 4px; }
+  table.live .live-slot { width: 32px; }
+  table.live[data-several="1"] .live-slot { width: 76px; }
+  table.live .live-id { width: 56px; }
+  table.live .live-phase { width: 68px; }
+  table.live td.live-phase { font-size: 10px; letter-spacing: 0; }
+  table.live .live-tps { width: 44px; }
+}
+/* Configuration file differences (Analysis tab). */
+.diff { max-height: 480px; white-space: pre; }
+.diff .add { color: #4ade80; } .diff .del { color: #f87171; } .diff .hunk { color: var(--muted); }
+
+/* Server dropdown */
+.server-pick { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.server-pick select { background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font: inherit; }
+
+/* A rule that sets `display` on an element would otherwise win over the hidden attribute. */
+[hidden] { display: none !important; }

@@ -1,0 +1,17 @@
+[project]
+name = "illuminate"
+version = "1.0.0"
+description = "History, hardware and power dashboard for a Radiance inference engine"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["coverage[toml]>=7"]
+
+[tool.coverage.run]
+branch = true
+source = ["illuminate"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 90

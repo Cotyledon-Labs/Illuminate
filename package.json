@@ -1,0 +1,10 @@
+{
+  "name": "illuminate-web",
+  "private": true,
+  "type": "module",
+  "description": "Browser code for the Illuminate dashboard. No dependencies; Node is only used to run the tests.",
+  "scripts": {
+    "test": "node --test tests/js/*.test.mjs",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-exclude=tests/** --test-coverage-exclude=illuminate/web/js/main.js --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 tests/js/*.test.mjs"
+  }
+}

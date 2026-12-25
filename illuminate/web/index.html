@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			name="description"
+			content="Live history, hardware and power dashboard for local inference servers."
+		/>
+		<title>Illuminate</title>
+		<link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+		<link rel="stylesheet" href="/static/css/style.css" />
+		<script type="module" src="/static/js/main.js"></script>
+	</head>
+	<body>
+		<header class="topbar">
+			<div class="brand">
+				<span class="logo" aria-hidden="true"></span>
+				<h1>Illuminate</h1>
+				<span id="version" class="muted"></span>
+			</div>
+			<div id="servers"></div>
+			<div id="status" class="status" role="status">
+				<span class="dot"></span>Connecting…
+			</div>
+		</header>
+		<nav class="toolbar">
+			<div id="tabs" class="tabs" role="tablist">
+				<button role="tab" data-tab="Overview">Overview</button>
+				<button role="tab" data-tab="Requests">Requests</button>
+				<button role="tab" data-tab="Performance">Performance</button>
+				<button role="tab" data-tab="Memory">Memory</button>
+				<button role="tab" data-tab="Hardware">Hardware</button>
+				<button role="tab" data-tab="Analysis">Analysis</button>
+				<button role="tab" data-tab="Settings">Settings</button>
+			</div>
+			<div class="toolbar-right">
+				<div id="ranges" class="segmented" aria-label="Time range">
+					<button data-hours="0.017">1m</button>
+					<button data-hours="0.084">5m</button>
+					<button data-hours="0.25">15m</button>
+					<button data-hours="1">1h</button>
+					<button data-hours="6">6h</button>
+					<button data-hours="24">1d</button>
+					<button data-hours="168">7d</button>
+					<button data-hours="720">30d</button>
+				</div>
+				<button id="filterToggle" class="ghost">
+					Filters<span class="chevron" aria-hidden="true"></span>
+				</button>
+			</div>
+		</nav>
+		<section id="filters" class="card filters" hidden></section>
+		<main id="main"><p class="loading">Loading…</p></main>
+		<div id="tooltip" class="tooltip" hidden></div>
+	</body>
+</html>

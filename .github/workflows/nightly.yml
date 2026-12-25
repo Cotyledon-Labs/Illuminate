@@ -1,0 +1,22 @@
+name: Nightly
+
+# GitHub starts scheduled runs from the default branch (main), so both branches are named here.
+on:
+  schedule:
+    - cron: '17 7 * * *' # UTC. Not on the hour, when GitHub delays runs most.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    name: Full run, ${{ matrix.branch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, dev]
+    uses: ./.github/workflows/ci.yml
+    with:
+      full: true
+      ref: ${{ matrix.branch }}

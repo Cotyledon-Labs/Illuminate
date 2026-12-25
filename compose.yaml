@@ -1,0 +1,39 @@
+# Illuminate in Docker. The easy way: run ./setup.sh. It creates .env from .env.example, finds
+# the hardware you have, writes compose.override.yaml for it and starts the container.
+# By hand: copy .env.example to .env, write servers.json in the data folder (see servers.example.json), put
+# each server's key in .env and write compose.override.yaml in the data folder (`services: {illuminate: {}}` is
+# enough), then run: docker compose up -d --build
+#
+# The container reads the host's hardware, so it shares the host's network and process list.
+# The hardware of this host (setup.sh writes it) lives in the data folder, with the database and servers.json,
+# so a new copy of this folder keeps it. Run ./setup.sh once before the first docker compose up.
+include:
+  - path: ${ILLUMINATE_DATA:-${HOME}/illuminate-data}/compose.override.yaml
+
+services:
+  illuminate:
+    build: .
+    image: illuminate:1.0.0
+    container_name: illuminate
+    restart: unless-stopped
+    network_mode: host                 # reaches the engine at 127.0.0.1 and serves on the host
+    pid: host                          # lets Illuminate find the engine process for the settings log
+    user: root                         # RAPL energy counters are root-only since Linux 5.10
+    cap_add:
+      - SYS_PTRACE                     # read the engine process's mounts (settings log, config file)
+    security_opt:
+      - systempaths=unconfined         # Docker masks /sys/devices/virtual/powercap, which holds RAPL
+    env_file:
+      - path: .env                     # carries the keys that servers.json names with api_key_env
+        required: false
+      - path: ${ILLUMINATE_DATA:-${HOME}/illuminate-data}/.env   # the same, kept with the data so a new copy of this folder keeps them
+        required: false
+    environment:
+      BIND: ${BIND:-0.0.0.0}
+      LAN_ONLY: ${LAN_ONLY:-1}
+      PORT: ${PORT:-8001}
+    volumes:
+      # The history database. illuminate-data in the home folder by default.
+      - ${ILLUMINATE_DATA:-${HOME}/illuminate-data}:/var/lib/illuminate
+    # Hardware that only some hosts have (BMC sensors, NVIDIA GPUs, the engine's config folder)
+    # goes in compose.override.yaml, which setup.sh writes and Compose reads on its own.
