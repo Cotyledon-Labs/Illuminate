@@ -9,9 +9,9 @@ For maintainers of [Cotyledon-Labs/Illuminate](https://github.com/Cotyledon-Labs
 
 Work goes from a branch of its own into `dev`, through a pull request. The pull request needs a green "CI passed" and the approval of a code owner. [CODEOWNERS](../.github/CODEOWNERS) names the code owners.
 
-Organization owners need no approval. They still need a pull request and a green "CI passed", and they cannot push to `dev` directly.
+Organization owners need no approval. They still need a pull request and a green "CI passed", and they cannot push to `dev` directly. Only the Release workflow does that, to raise the version.
 
-Nobody can merge or push into `main`. Only the Release workflow changes it: it moves `main` forward to the commit of `dev` that it tested.
+Nobody can merge or push into `main`. Only the Release workflow changes it: it moves `main` forward to the commit that it tested.
 
 ## Checks
 
@@ -19,7 +19,7 @@ Nobody can merge or push into `main`. Only the Release workflow changes it: it m
 | --- | --- | --- |
 | [ci.yml](../.github/workflows/ci.yml) | Each pull request, and each push to `dev` or `main` | Tests and coverage gates on Python 3.9 and 3.12 and on Node 22. Checks the shell scripts and the workflows. Sets up Illuminate in Docker and opens the dashboard. |
 | [nightly.yml](../.github/workflows/nightly.yml) | Each night at 07:17 UTC, or by hand | The checks of `ci.yml` on `main` and on `dev`, with Python 3.9 to 3.14 and Node 22 and 24. Also builds the image without a cache. |
-| [release.yml](../.github/workflows/release.yml) | By hand | The same full checks on `dev`, then the release. |
+| [release.yml](../.github/workflows/release.yml) | By hand | Raises the version, runs the same full checks on `dev` with that version, then makes the release. |
 
 The job "CI passed" succeeds only when every other job of `ci.yml` succeeds. The branch rules require that one job.
 
@@ -29,27 +29,30 @@ To run the Docker check on your computer, run `scripts/smoke_test.sh`. It stops 
 
 ## Make a release
 
-A release is a tag with release notes. It has no files of its own. The version is in three files, and `scripts/release.py` changes all of them. In these steps, `1.1.0` is an example.
+A release is a tag with release notes. It has no files of its own. The workflow raises the version for you, so you do not need a pull request for it.
 
-1. On a new branch from `dev`, run `python3 scripts/release.py bump 1.1.0`. Merge the change into `dev` with a pull request.
+1. Choose which part of the version to raise. From `1.2.3`, `patch` gives `1.2.4`, `minor` gives `1.3.0` and `major` gives `2.0.0`.
 2. Start the release from `dev`:
 
    ```sh
-   gh workflow run release.yml -R Cotyledon-Labs/Illuminate --ref dev -f version=1.1.0
+   gh workflow run release.yml -R Cotyledon-Labs/Illuminate --ref dev -f part=patch
    ```
 
-   You can also start it on the **Actions** tab. Choose **Release**, then **Run workflow**. Choose the branch `dev` and type the version.
+   You can also start it on the **Actions** tab. Choose **Release**, then **Run workflow**. Choose the branch `dev` and the part.
 
-3. When the checks are green, the run waits for your approval. Open the run and approve it.
+3. When the checks are green, the run waits for your approval. The page of the run shows the new version. Open the run and approve it.
 
-The workflow then moves `main` to the tested commit and creates the tag `v1.1.0` and the release. GitHub writes the release notes from the merged pull requests, and you can edit them on the release page.
+Before the checks, the workflow commits the new version to a temporary branch, for example `release/v1.2.4`. The checks test that commit. After your approval, the workflow moves `dev` and `main` to it together, and creates the tag and the release. GitHub writes the release notes from the merged pull requests, and you can edit them on the release page. The workflow deletes the temporary branch at the end, also when the checks fail or you reject the release.
 
 The workflow stops before the checks in these cases:
 
 - It does not run from `dev`.
-- The version is not the one in `dev`.
-- That version is released already.
+- The new version is released already.
 - `main` holds commits that `dev` does not have.
+
+Do not merge into `dev` while a release runs. If `dev` changes, the push fails after your approval and neither branch moves. Start a new release then.
+
+If the push succeeds but the step that creates the release fails, `dev` holds the new version without a tag. Run the failed job again before you merge anything into `dev`. A new release would skip that version.
 
 The last step clones the new tag and sets it up without starting it. If only that step fails, the release exists already.
 
@@ -57,4 +60,4 @@ The last step clones the new tag and sets it up without starting it. If only tha
 
 The files in [.github/rulesets/](../.github/rulesets/) hold the rules for `main`, `dev` and the version tags. GitHub does not read these files by itself. After you edit one, change the rule on GitHub too.
 
-The Release workflow pushes to `main` with a deploy key. The rules for `main` let every deploy key with write access push, so do not add another one.
+The Release workflow pushes to `dev` and `main` with a deploy key. The rules for both branches let every deploy key with write access push, so do not add another one.
