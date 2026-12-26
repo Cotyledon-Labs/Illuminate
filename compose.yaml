@@ -13,7 +13,7 @@ include:
 services:
   illuminate:
     build: .
-    image: illuminate:1.0.0
+    image: illuminate:1.0.1
     container_name: illuminate
     restart: unless-stopped
     network_mode: host                 # reaches the engine at 127.0.0.1 and serves on the host

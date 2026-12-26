@@ -1,6 +1,6 @@
 [project]
 name = "illuminate"
-version = "1.0.0"
+version = "1.0.1"
 description = "History, hardware and power dashboard for a Radiance inference engine"
 requires-python = ">=3.9"
 dependencies = []
