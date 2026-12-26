@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       ref:
-        description: The branch to test. Empty means the commit that started the run.
+        description: The branch or commit to test. Empty means the commit that started the run.
         type: string
         default: ''
 

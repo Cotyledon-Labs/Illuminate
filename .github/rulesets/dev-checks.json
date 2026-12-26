@@ -5,7 +5,9 @@
 	"conditions": {
 		"ref_name": { "include": ["refs/heads/dev"], "exclude": [] }
 	},
-	"bypass_actors": [],
+	"bypass_actors": [
+		{ "actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always" }
+	],
 	"rules": [
 		{ "type": "deletion" },
 		{ "type": "non_fast_forward" },
