@@ -94,6 +94,6 @@ Your history, `servers.json` and keys stay in `~/illuminate-data`. If you cloned
 
 ## License
 
-Copyright © 2026 Cotyledon Labs; a Northern Strategic, LLC project.
+Copyright © 2026 Northern Strategic, LLC. Illuminate is a project of Cotyledon Labs, a division of Northern Strategic, LLC.
 
-Illuminate is free software. You can use it, change it and share it under the terms of the GNU General Public License version 3. See [LICENSE](LICENSE).
+Illuminate is available under the MIT License. See [LICENSE](LICENSE).
