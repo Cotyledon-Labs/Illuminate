@@ -107,6 +107,43 @@ test('draw renders bands, single points, overlay and events', () => {
   assert.ok(count(ctx2, 'fillText') > 3);
 });
 
+const drawnTexts = (options) => {
+  const ctx = new FakeContext();
+  const L = layout({ height: 200, key: 'kvTokCap', start: 0, end: 100, ...options });
+  draw(ctx, L);
+  return { L, texts: ctx.calls.filter((c) => c[0] === 'fillText').map(([, text, x, y]) => ({ text, x, y })) };
+};
+
+test('axis values stay inside the left margin and apart from each other', () => {
+  const ticks = (max) => {
+    const { L, texts } = drawnTexts({ width: 600, points: [[0, max, 0, max], [50, max, 0, max]] });
+    return texts.filter((t) => t.x < L.plot.left).map((t) => t.text);
+  };
+  assert.deepEqual(ticks(12582912), ['0', '5M', '10M', '15M']);
+  assert.deepEqual(ticks(1204224), ['0', '250k', '500k', '750k', '1M', '1.25M']);
+  assert.deepEqual(ticks(97000), ['0', '20,000', '40,000', '60,000', '80,000', '100,000']);
+  assert.deepEqual(ticks(0.004), ['0', '0.001', '0.002', '0.003', '0.004']);
+});
+
+test('time labels never overlap: a narrow chart shows fewer of them', () => {
+  const shown = [];
+  for (const width of [240, 317, 435, 655, 1400]) {
+    for (const overlay of [null, [[0, 1, 1, 1]]]) {
+      const { L, texts } = drawnTexts({ width, overlay, end: 18 * 86400, points: [] });
+      const times = texts.filter((t) => t.y > L.plot.bottom);
+      const boxes = times.map(({ text, x }, i) => {
+        const w = 6 * text.length;
+        const left = i === 0 ? x : i === times.length - 1 ? x - w : x - w / 2;
+        return [left, left + w];
+      });
+      for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i][0] >= boxes[i - 1][1] + 8 || boxes.length === 2, `${width}: ${times.map((t) => t.text)}`);
+      shown.push(times.length);
+    }
+  }
+  assert.equal(shown.at(-1), 5);
+  assert.ok(shown[0] < 5);
+});
+
 test('tooltip and nearest point', () => {
   const L = layout({ width: 600, height: 200, key: 'power0', start: 0, end: 100,
     points: [[0, 50, 40, 60], [10, 55, 45, 65]], overlay: [[10, 3, 3, 3]] });
@@ -153,7 +190,7 @@ test('chart card shows stats, empty state, overlay legend', () => {
   const html = chartCard('decode', { points: [[0, 1, 1, 1]], stats: { mean: 10, p95: 20, max: 30, approximate: true } }, { overlay: true });
   assert.match(html, /Active mean <b>10 tok\/s/);
   assert.match(html, /≈/);
-  assert.match(html, /Running requests/);
+  assert.match(html, /<span><span class="sw amber"><\/span>Running requests/); // a color stays with its name when the line wraps
   assert.match(chartCard('waiting', null, { mode: 'all' }), /No readings/);
   assert.match(chartCard('decode', { points: [], stats: {} }, { mode: 'all' }), /Mean <b>—/);
   // Request counts show a whole-number median, never a fractional mean.
@@ -207,6 +244,7 @@ test('ui builders escape values', () => {
   assert.notEqual(rawId(kvTable({ a: 1 })), rawId(kvTable({ b: 1 })));
   assert.equal(rawId(kvTable({ a: 1, b: 2 })), rawId(kvTable({ b: 9, a: 3 })));
   assert.match(tiles([{ label: 'L', value: '1', unit: 'W', sub: 's', tone: 'warn' }, { label: 'M', value: '2' }]), /tile warn/);
+  assert.match(tiles([{ label: 'L', value: '449,462,426' }]), /class="tile-value" style="--chars:11"/); // the CSS fits the number to the tile
   assert.equal(chartGrid({ charts: {} }, ['decode']), '');
   assert.match(chartGrid({ charts: { decode: { points: [[0, 1, 1, 1]], stats: {} } }, running: [[0, 1, 1, 1]] }, ['decode'], ['decode']), /legend/);
   assert.match(runningRequests(), /id="running-rows"/);

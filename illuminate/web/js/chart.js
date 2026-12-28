@@ -94,21 +94,33 @@ export function layout({ width, height, points, series, labels = [], overlay, st
   };
 }
 
-function axisTimeLabels(L) {
+// The most time labels, up to five, that fit side by side. `measure` gives the width of a text.
+function axisTimeLabels(L, measure) {
   const sameDay = L.end - L.start < 86400;
-  const count = L.width < 420 ? 2 : 4;
-  const labels = [];
-  for (let i = 0; i <= count; i++) {
-    const ts = L.start + ((L.end - L.start) * i) / count;
-    const d = new Date(ts * 1000);
-    labels.push({
-      x: L.X(ts),
-      text: sameDay ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      align: i === 0 ? 'left' : i === count ? 'right' : 'center',
-    });
+  for (let count = 4; ; count--) {
+    const labels = [];
+    let edge = -Infinity;
+    let fits = true;
+    for (let i = 0; i <= count; i++) {
+      const ts = L.start + ((L.end - L.start) * i) / count;
+      const d = new Date(ts * 1000);
+      const x = L.X(ts);
+      const text = sameDay ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const align = i === 0 ? 'left' : i === count ? 'right' : 'center';
+      const width = measure(text);
+      const left = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
+      if (left < edge + 8) fits = false;
+      edge = left + width;
+      labels.push({ x, text, align });
+    }
+    if (fits || count === 1) return labels;
   }
-  return labels;
+}
+
+// The left margin fits "100,000". A scale that reaches a million uses k and M, and a small step gets its decimals.
+function tickText(tick, { max, step }) {
+  return max >= 1e6 ? compact(tick) : fmt(tick, Math.max(2, Math.ceil(-Math.log10(step))));
 }
 
 export function draw(ctx, L, events = []) {
@@ -122,14 +134,14 @@ export function draw(ctx, L, events = []) {
     ctx.strokeStyle = COLORS.grid;
     ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
     ctx.fillStyle = COLORS.axis; ctx.textAlign = 'right';
-    ctx.fillText(fmt(tick), plot.left - 8, y);
+    ctx.fillText(tickText(tick, L.y), plot.left - 8, y);
   }
   if (L.o) {
     ctx.fillStyle = COLORS.overlay; ctx.textAlign = 'left';
     for (const tick of L.o.ticks) ctx.fillText(String(tick), plot.right + 8, L.R(tick));
   }
   ctx.fillStyle = COLORS.axis; ctx.textBaseline = 'top';
-  for (const t of axisTimeLabels(L)) { ctx.textAlign = t.align; ctx.fillText(t.text, t.x, plot.bottom + 8); }
+  for (const t of axisTimeLabels(L, (text) => ctx.measureText(text).width)) { ctx.textAlign = t.align; ctx.fillText(t.text, t.x, plot.bottom + 8); }
 
   const several = L.lines.length > 1;
   L.lines.forEach((runs, n) => {
@@ -210,7 +222,7 @@ export function chartCard(key, chart, { overlay = false, approximate = false, mo
   <figcaption><span class="title">${esc(label)}</span><span class="unit">${esc(unit)}</span></figcaption>
   <div class="stats">${COUNT_KEYS.has(key) ? `<span>Median <b>${val(s.p50)}</b></span>` : `<span>${gated ? 'Active mean' : 'Mean'} <b>${val(s.mean)}</b></span>`}<span>P95 <b>${val(s.p95)}</b></span><span>Peak <b>${val(s.max)}</b></span>${s.approximate || approximate ? '<span class="muted" title="Percentiles come from averaged rows, not single readings">≈</span>' : ''}</div>
   ${empty ? '<p class="empty">No readings in this period.</p>' : '<canvas></canvas>'}
-  ${overlay && !empty ? '<div class="legend"><span class="sw blue"></span>Mean, band min–max <span class="sw amber"></span>Running requests (right axis)</div>' : ''}
+  ${overlay && !empty ? '<div class="legend"><span><span class="sw blue"></span>Mean, band min–max</span><span><span class="sw amber"></span>Running requests (right axis)</span></div>' : ''}
 </figure>`;
 }
 

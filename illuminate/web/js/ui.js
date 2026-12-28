@@ -120,7 +120,7 @@ export function kvTable(value, { raw = true, empty = 'Not reported', hideZero = 
 
 export function tiles(items) {
   return `<div class="tiles">${items.map(({ label: l, value, unit = '', sub = '', tone = '' }) =>
-    `<div class="tile ${esc(tone)}"><span class="tile-label">${esc(l)}</span><span class="tile-value">${esc(value)}<small>${esc(unit)}</small></span>${sub ? `<span class="tile-sub">${esc(sub)}</span>` : ''}</div>`).join('')}</div>`;
+    `<div class="tile ${esc(tone)}"><span class="tile-label">${esc(l)}</span><span class="tile-value" style="--chars:${String(value).length}">${esc(value)}<small>${esc(unit)}</small></span>${sub ? `<span class="tile-sub">${esc(sub)}</span>` : ''}</div>`).join('')}</div>`;
 }
 
 export function chartGrid(data, keys, overlayKeys = []) {
