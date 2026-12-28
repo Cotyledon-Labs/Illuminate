@@ -8,7 +8,7 @@ from .. import db, tiers
 from ..stats import is_number, request_context, summarize_sorted
 from .params import REQUEST_SORTS, WAIT_SQL
 from .samples import _q
-from .scope import EpochLookup, Model, epoch_starts, intersect, span_clause
+from .scope import EpochLookup, Model, epoch_model, epoch_starts, intersect, span_clause
 
 TTFT_EDGES = (0.1, 0.2, 0.5, 1, 2, 5, 10, 30)  # upper edges of the first-token histogram bars; the last bar is the rest
 REQUEST_STATS = db.REQUEST_STATS
@@ -52,11 +52,8 @@ def workload_samples(c, start, end, m: str = ''):
     return [(ts, dict(zip(names, values))) for ts, *values in rows]
 
 
-def load_requests(c, start, end, epochs: EpochLookup, model: Model, chosen: list | None, paging: dict,
-                  plot_max: int) -> dict:
-    """Finished requests of `model` in the range and the selected engine starts, and with `chosen` (setting_spans)
-    only those that finished while the chosen settings held. `paging` (parse_request_paging) picks the table's page."""
-    clause, model_args = model.requests_clause()
+def request_scope(c, start, end, epochs, model, chosen):
+    clause, model_args = model.requests_clause() if model else ('1', [])
     where, args = f'at>=? AND at<=? AND {clause}', [start, end, *model_args]
     if epochs.version or epochs.epoch:
         selected = [e for e in epoch_starts(c)[1] if epochs.selected_epoch(e)]
@@ -66,11 +63,45 @@ def load_requests(c, start, end, epochs: EpochLookup, model: Model, chosen: list
         span_sql, span_args = span_clause(chosen, 'at')
         where += f' AND {span_sql}'
         args += span_args
+    return where, args
+
+
+def token_usage(c, start, end, epochs, model, chosen, detail):
+    """Count each finished request once. Unknown cache status is a subset of input."""
+    where, args = request_scope(c, start, end, epochs, model, chosen)
+    group = 'epoch, model, CAST(at / 86400 AS INTEGER)' if detail else 'NULL, NULL, NULL'
+    sql = f"""SELECT {group}, count(*), sum(CASE WHEN prompt>=0 THEN prompt ELSE 0 END),
+              sum(CASE WHEN out>=0 THEN out ELSE 0 END),
+              sum(CASE WHEN cached BETWEEN 0 AND prompt THEN cached ELSE 0 END),
+              sum(CASE WHEN cached BETWEEN 0 AND prompt THEN 0 WHEN prompt>0 THEN prompt ELSE 0 END),
+              sum(CASE WHEN prompt>=0 AND out>=0 THEN 0 ELSE 1 END)
+              FROM requests WHERE {where}"""
+    fields = ('count', 'input', 'output', 'cached', 'unknown', 'missing')
+    totals = dict.fromkeys(fields, 0)
+    models, days = {}, {}
+    first = tiers.plain_model(c)
+    for epoch, name, day, *values in c.execute(sql + (' GROUP BY 1, 2, 3' if detail else ''), args):
+        counts = {key: int(value or 0) for key, value in zip(fields, values)}
+        targets = [totals]
+        if detail:
+            name = name or epoch_model(epoch, first) or 'Unknown model'
+            targets.append(models.setdefault(name, dict.fromkeys(fields, 0)))
+            days[day] = days.get(day, 0) + counts['output']
+        for target in targets:
+            for key, value in counts.items():
+                target[key] += value
+    return dict(totals, models=models, days=days)
+
+
+def load_requests(c, start, end, epochs: EpochLookup, model: Model, chosen: list | None, paging: dict,
+                  plot_max: int, *, in_period=False) -> dict:
+    """Finished requests in scope, with the table page selected by parse_request_paging."""
+    where, args = request_scope(c, start, end, epochs, model, chosen)
     # The plots and the statistics read the number columns of the newest `plot_max` requests: (context, speed,
     # first token) points and a first-token histogram. Without a chosen version or engine start they stop at the
     # current engine version: older ones ran another engine. Only the count covers the whole range.
     plot_where, plot_args, version = where, list(args), epochs.version
-    if not (epochs.version or epochs.epoch) and epochs.timeline:
+    if not (in_period or epochs.version or epochs.epoch) and epochs.timeline:
         version = epochs.timeline[-1]['version']
         current = [e for e in epoch_starts(c)[1] if epochs.versions.get(e) == version]
         plot_where += f' AND epoch IN ({",".join("?" * len(current))})'

@@ -7,7 +7,7 @@ from tests.helpers import DbTest
 class StoredKeyTests(DbTest):
     def add(self, epoch='1797737148', rid='5955', at=1000.0):
         with db.connect() as c:
-            db.insert_requests(c, [(epoch, rid, at, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0)])
+            db.insert_requests(c, [(epoch, rid, at, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, None)])
 
     def test_numbers_are_stored_as_numbers_and_other_keys_as_text(self):
         self.add()

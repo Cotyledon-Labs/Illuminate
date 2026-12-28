@@ -1,6 +1,6 @@
 // Number formatting, HTML escaping and metric labels shared by every view.
 
-export const TABS = ['Overview', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis', 'Settings'];
+export const TABS = ['Overview', 'Tokens', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis', 'Settings'];
 export const RANGES = [1 / 60, 5 / 60, 0.25, 1, 6, 24, 168, 720];
 
 export function rangeLabel(hours) {
@@ -10,8 +10,8 @@ export function rangeLabel(hours) {
 }
 
 // Settings has no time range, so its title names none.
-export function pageTitle(tab, hours) {
-  return `Illuminate - ${tab}` + (tab === 'Settings' ? '' : ` - ${rangeLabel(hours)}`);
+export function pageTitle(tab, range) {
+  return `Illuminate - ${tab}` + (tab === 'Settings' ? '' : ` - ${range}`);
 }
 
 // `fixed` always shows `digits` decimals, for values that update in place (3.0, not 3).

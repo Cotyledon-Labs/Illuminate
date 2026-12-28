@@ -27,6 +27,7 @@
 		<nav class="toolbar">
 			<div id="tabs" class="tabs" role="tablist">
 				<button role="tab" data-tab="Overview">Overview</button>
+				<button role="tab" data-tab="Tokens">Tokens</button>
 				<button role="tab" data-tab="Requests">Requests</button>
 				<button role="tab" data-tab="Performance">Performance</button>
 				<button role="tab" data-tab="Memory">Memory</button>
@@ -35,21 +36,48 @@
 				<button role="tab" data-tab="Settings">Settings</button>
 			</div>
 			<div class="toolbar-right">
-				<div id="ranges" class="segmented" aria-label="Time range">
-					<button data-hours="0.017">1m</button>
-					<button data-hours="0.084">5m</button>
-					<button data-hours="0.25">15m</button>
-					<button data-hours="1">1h</button>
-					<button data-hours="6">6h</button>
-					<button data-hours="24">1d</button>
-					<button data-hours="168">7d</button>
-					<button data-hours="720">30d</button>
-				</div>
+				<button id="ranges" class="ghost" aria-haspopup="dialog">
+					Time range · <span id="rangeLabel">1h</span> ▾
+				</button>
 				<button id="filterToggle" class="ghost">
 					Filters<span class="chevron" aria-hidden="true"></span>
 				</button>
 			</div>
 		</nav>
+		<dialog id="rangeDialog" aria-labelledby="rangeTitle">
+			<h2 id="rangeTitle">Time range</h2>
+			<div id="presets" class="actions">
+				<button data-hours="0.016666666666666666">1m</button>
+				<button data-hours="0.08333333333333333">5m</button>
+				<button data-hours="0.25">15m</button>
+				<button data-hours="1">1h</button>
+				<button data-hours="6">6h</button>
+				<button data-hours="24">1d</button>
+				<button data-hours="168">7d</button>
+				<button data-hours="720">30d</button>
+				<button id="rangeAll">All time</button>
+			</div>
+			<div id="periodPicker" hidden>
+				<h3>Engine version</h3>
+				<label>From this version to the next · local time
+					<select id="rangePeriod"></select>
+				</label>
+				<p class="muted">The range includes restarts and idle time. The latest version runs through now.</p>
+			</div>
+			<form id="rangeForm">
+				<h3>Custom range · local time</h3>
+				<div class="form-grid">
+					<label>From<input id="rangeFrom" type="datetime-local"></label>
+					<label>To<input id="rangeTo" type="datetime-local"></label>
+				</div>
+				<p class="muted">Leave To blank to follow live usage. Leave From blank to end the selected preset here, or use one hour if no preset is active.</p>
+				<p id="rangeError" class="amber" role="alert"></p>
+				<div class="actions">
+					<button class="primary">Apply range</button>
+					<button type="button" id="rangeCancel">Cancel</button>
+				</div>
+			</form>
+		</dialog>
 		<section id="filters" class="card filters" hidden></section>
 		<main id="main"><p class="loading">Loading…</p></main>
 		<div id="tooltip" class="tooltip" hidden></div>

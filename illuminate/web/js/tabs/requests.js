@@ -90,6 +90,9 @@ export function histogram(counts) {
 
 // One page of the table, as the server sent it (d.request_page). The server sorts, filters and pages.
 export function finishedTable(d, ui, query = '') {
+  const download = new URLSearchParams(query);
+  // The most-used model can change with the range. Export the one on screen.
+  if (d.models?.selected) download.set('model', d.models.selected);
   const v = d.request_page || { page: 0, pages: 1, size: ui.pageSize, total: 0 };
   ui.page = v.page;  // the server pulls a page past the end back in
   const from = v.total ? v.page * v.size + 1 : 0;
@@ -98,7 +101,7 @@ export function finishedTable(d, ui, query = '') {
   return `<div class="table-tools"><label>Filter by ID <input id="reqFilter" value="${esc(ui.filter)}"></label>
     ${pagerHtml('req', v, ui)}
     <span class="muted">${v.total ? `${from}–${from + rows.length - 1} of ${fmt(v.total)}` : 'No requests'}</span>
-    <a class="button push" href="/export?${esc(query)}" download>Download CSV for this range</a></div>
+    <a class="button push" href="/export?${esc(download)}" download>Download CSV for this range</a></div>
     ${table(rows, KEYS, { sortable: SORTABLE, sortKey: ui.sortKey, descending: ui.descending, cls: 'finished', headers: HEADERS })}`;
 }
 

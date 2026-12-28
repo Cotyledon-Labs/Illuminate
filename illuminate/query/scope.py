@@ -142,6 +142,37 @@ def epoch_starts(c) -> tuple[dict, dict]:
         return dict(cache['live']), dict(cache['requests'])
 
 
+def version_periods(c, labels):
+    """Consecutive starts of the same version belong to one server-wide period."""
+    live, requests = epoch_starts(c)
+    seen = {epoch for epoch, _ in live}
+    starts = {ts: labels[e] for e, ts in requests.items() if e not in seen and labels.get(e)}
+    for (epoch, version), (first, _) in live.items():
+        if not version or str(version).strip().lower() in ('', 'unknown'):
+            version = labels.get(epoch)
+        if version:
+            starts[first] = str(version)
+    periods = []
+    for ts, version in sorted(starts.items()):
+        if periods and periods[-1]['version'] == version:
+            continue
+        if periods:
+            periods[-1]['end'] = ts
+        periods.append(dict(version=version, start=ts, end=None))
+    return periods[::-1]
+
+
+def period_window(periods, start, now):
+    """Dashboard queries include their upper bound. Leave the next version's first instant to it."""
+    for period in periods:
+        if period['start'] == start:
+            end = period['end']
+            stop = now if end is None else math.nextafter(end, -math.inf)
+            if start < stop:
+                return start, stop
+    raise BadRequest('Version period unavailable. Choose another time range.')
+
+
 def load_epochs(c, labels: dict, model: Model | None = None):
     """Returns (epochs, timeline, events).
 

@@ -7,13 +7,14 @@ import { morph } from '../../illuminate/web/js/morph.js';
 
 const page = readFileSync(new URL('../../illuminate/web/index.html', import.meta.url), 'utf8');
 
-// The bars must have their size before main.js runs, else the page below them moves.
-test('index.html holds the same tabs and ranges that main.js draws', () => {
+test('index.html holds the tabs and exact rolling presets, with a local custom range', () => {
   assert.deepEqual([...page.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]), TABS);
-  // main.js redraws the buttons with the exact values, so the page may round them. The labels set the width.
+  assert.deepEqual(TABS.slice(0, 2), ['Overview', 'Tokens']);
+  assert.match(page, /id="rangeAll">All time/);
+  assert.equal([...page.matchAll(/type="datetime-local"/g)].length, 2);
   const ranges = [...page.matchAll(/data-hours="([^"]+)">([^<]+)</g)];
   assert.deepEqual(ranges.map((m) => m[2].trim()), RANGES.map(rangeLabel));
-  ranges.forEach((m, i) => assert.ok(Math.abs(Number(m[1]) - RANGES[i]) < 0.001, m[1]));
+  assert.deepEqual(ranges.map(m => Number(m[1])), RANGES);
 });
 
 test('index.html names a description and an icon', () => {
@@ -22,8 +23,9 @@ test('index.html names a description and an icon', () => {
 });
 
 test('the window title names the tab and the range; Settings has no range', () => {
-  assert.equal(pageTitle('Performance', 168), 'Illuminate - Performance - 7d');
-  assert.equal(pageTitle('Settings', 168), 'Illuminate - Settings');
+  assert.equal(pageTitle('Performance', '7d'), 'Illuminate - Performance - 7d');
+  assert.equal(pageTitle('Tokens', 'All time'), 'Illuminate - Tokens - All time');
+  assert.equal(pageTitle('Settings', '7d'), 'Illuminate - Settings');
 });
 
 // The parts of a DOM node that morph uses.

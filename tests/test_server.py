@@ -131,7 +131,7 @@ class ServerTests(DbTest):
         self.assertIn('r1', csv)
         compare = json.loads(self.get(f'/api/compare?a_start={now - 10}&a_end={now}&b_start=1&b_end=2')[2])
         self.assertEqual(compare['a']['requests'], 1)
-        self.assertRegex(csv, r',,r1,,,,50\.0,\r\n')  # empty context, tokens, prefill, prompt and first-token columns
+        self.assertRegex(csv, r',,r1,,,,50\.0,,\r\n')  # also missing the cached count
         listed = json.loads(self.get('/api/requests')[2])['rows'][0]
         self.assertEqual((listed['epoch'], listed['data']['id'], listed['data']['tps']), ('e', 'r1', 50))
         self.assertNotIn('extra', listed['data'])  # only the stored number columns

@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from .. import VERSION, db, readings, settings_log, state, tiers
 from ..hardware import gpus, hwmon
 from .compare import compare_setting
-from .params import TABS, BadRequest, parse_filters, parse_request_paging, parse_window
+from .params import TABS, BadRequest, number, parse_filters, parse_request_paging, parse_window
 from .power import aggregate_powercap, estimate_summary, latest_estimate, sensor_groups
-from .requests import load_requests, scheduler_deltas
+from .requests import load_requests, scheduler_deltas, token_usage
 from .samples import Buckets, EngineQuery, engine_keys
-from .scope import EpochLookup, Model, intersect, load_epochs, setting_spans
+from .scope import EpochLookup, Model, intersect, load_epochs, period_window, setting_spans, version_periods
 
 CHANGE_ROWS = 200  # settings changes listed on the Analysis tab
 
@@ -64,7 +64,7 @@ def hardware(v: View, result: dict) -> list:
 
 def requests(v: View, result: dict) -> list:
     result.update(load_requests(v.c, v.start, v.end, v.lookup, v.model, v.chosen, parse_request_paging(v.params),
-                                v.settings['request_plot_max']))
+                                v.settings['request_plot_max'], in_period='period' in v.params))
     return []
 
 
@@ -100,27 +100,58 @@ def _per_minute(v: View) -> bool:
     return v.resolution >= 60
 
 
+def history_start(c, now):
+    """The same earliest timestamp for every tab on this server."""
+    starts = [c.execute('SELECT min(at) FROM requests').fetchone()[0],
+              c.execute('SELECT min(ts) FROM settings_log').fetchone()[0],
+              c.execute('SELECT min(ts) FROM engine_meta').fetchone()[0]]
+    suffixes = set(tiers.model_suffixes(c).values()) | {''}
+    if state.servers.get(db.current_server(), {}).get('local', True):
+        suffixes.add(db.SENSOR_SUFFIX)
+        starts.append(c.execute('SELECT min(ts) FROM estimate').fetchone()[0])
+        starts.append(c.execute('SELECT min(ts) FROM powercap').fetchone()[0])
+    starts.extend(tiers.first_ts(c, m) for m in suffixes)
+    return min((t for t in starts if t is not None and t < now), default=now - 3600)
+
+
 def dashboard(params: dict, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     tab = params.get('tab') or 'Overview'
     if tab not in TABS:
         raise BadRequest('unknown tab')
-    start, end = parse_window(params, now)
+    usage = tab in ('Overview', 'Tokens')
+    period = number(params, 'period')
+    all_time = period is None and params.get('all') == 'true'
     filters = parse_filters(params)
     saved = db.settings()
     labels = saved['historical_labels']
     trim = .05 if filters['mode'] == 'trimmed' else 0.0
-    resolution, table = tiers.pick(start, end, now, filters)
-    buckets = Buckets(start, end, resolution)
     result = live_view(tab)
-    result.update(tab=tab, range={'start': start, 'end': end, 'bucket_s': buckets.width, 'resolution_s': resolution},
-                  chart_limits=saved['chart_limits'], mode=filters['mode'])
     identities = gpus.cached() if tab in ('Overview', 'Hardware') else []
     with db.connect() as c:
+        result['version_periods'] = version_periods(c, labels)
+        if period is not None:
+            start, end = period_window(result['version_periods'], period, now)
+        else:
+            start, end = (history_start(c, now), now) if all_time else parse_window(params, now)
+        resolution, table = tiers.pick(start, end, now, filters)
+        buckets = Buckets(start, end, resolution)
+        result.update(tab=tab, range={'start': start, 'end': end, 'bucket_s': buckets.width, 'resolution_s': resolution},
+                      chart_limits=saved['chart_limits'], mode=filters['mode'])
+        result['range'].update(all=all_time, custom=period is not None or 'start' in params or 'end' in params)
         model = Model(c, filters['model'], start, end)
-        epochs, timeline, events = load_epochs(c, labels, model)
+        token_model = model if filters['model'] else None
+        epochs, timeline, events = load_epochs(c, labels, token_model if tab == 'Tokens' else model)
         lookup = EpochLookup(timeline, epochs, labels, filters)
         chosen = setting_spans(c, filters['settings'], start, end)
+        if usage:
+            lookup_tokens = lookup
+            if tab == 'Overview' and not token_model and model.others and filters['version']:
+                lookup_tokens = EpochLookup([], load_epochs(c, labels)[0], labels, filters)
+            result['tokens'] = token_usage(c, start, end, lookup_tokens, token_model, chosen, tab == 'Tokens')
+            result['tokens']['model'] = filters['model']
+            if tab == 'Tokens':
+                result['token_prices'] = saved['token_prices']
         spans = lookup.selected_spans() if filters['version'] or filters['epoch'] else None
         if chosen is not None:
             spans = chosen if spans is None else intersect(spans, chosen)

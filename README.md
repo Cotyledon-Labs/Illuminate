@@ -12,6 +12,7 @@ It reads Radiance (confirmed), llama.cpp, Ollama, Strata and Basalt (untested, s
 
 - **Every server, one dashboard.** List one server or several. A menu in the top bar picks the one to show.
 - **Live requests.** Each running request shows as a bar: cached prompt, new prompt and output tokens, with wait, prefill and decode timers.
+- **[Tokens](docs/guide.md#tokens).** See input and output by model for a preset, custom range or all time. Enter API prices to estimate what the same usage would cost.
 - **History.** One row per second for 30 days, one per 5 seconds for 90 days, and coarser rows with no limit. Long ranges load in milliseconds.
 - **Performance.** Decode and prefill speed, queue depth and draft acceptance. Throughput by number of running requests.
 - **Requests.** Time to first token, speed and context for each finished request, with a CSV download.

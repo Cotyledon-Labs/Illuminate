@@ -36,7 +36,8 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(params.parse_window({'hours': '2'}, 10_000), (10_000 - 7200, 10_000))
         self.assertEqual(params.parse_window({'hours': '99999'}, 0)[0], -720 * 3600)
         self.assertEqual(params.parse_window({'start': '5', 'end': '9'}, 0), (5, 9))
-        for bad in ({'start': '9', 'end': '5'}, {'hours': 'x'}, {'hours': 'nan'}, {'start': '0', 'end': str(40 * 86400)}):
+        self.assertEqual(params.parse_window({'start': '0', 'end': str(40 * 86400)}, 100), (0, 40 * 86400))
+        for bad in ({'start': '9', 'end': '5'}, {'hours': 'x'}, {'hours': 'nan'}, {'start': '0', 'end': '0'}):
             with self.assertRaises(query.BadRequest):
                 params.parse_window(bad, 100)
         self.assertEqual(params.parse_filters({'concurrent': '3'})['concurrent'], 3)
@@ -58,6 +59,55 @@ class WindowTests(unittest.TestCase):
 
 
 class EpochTests(Base):
+    def test_version_period_includes_restarts_and_gaps_until_the_next_version(self):
+        t = NOW - 90 * 86400
+        self.insert('engine_meta', (t, 'a', '1.2.3', None, None, None, None),
+                    (t + 10, 'b', '1.2.3', None, None, None, None),
+                    (t + 50, 'c', '1.2.4', None, None, None, None),
+                    (t + 60, 'd', '1.2.3', None, None, None, None))
+        self.add_requests(('a', 'one', t, '{"out":4}'), ('b', 'two', t + 49.99, '{"out":6}'),
+                          ('c', 'three', t + 50, '{"out":5}'), ('d', 'four', t + 61, '{"out":9}'))
+        periods = dash()['version_periods']
+        self.assertEqual(periods, [dict(start=t + 60, end=None, version='1.2.3'),
+                                   dict(start=t + 50, end=t + 60, version='1.2.4'),
+                                   dict(start=t, end=t + 50, version='1.2.3')])
+        for tab in params.TABS:
+            result = dash(tab=tab, period=t)
+            self.assertEqual(result['range']['start'], t)
+            self.assertAlmostEqual(result['range']['end'], t + 50, places=5)
+            if tab in ('Overview', 'Tokens'):
+                self.assertEqual(result['tokens']['output'], 10)
+            if tab == 'Requests':
+                self.assertEqual(result['request_stats']['count'], 2)
+        self.assertEqual(dash(tab='Requests', period=t + 50)['request_plot']['count'], 1)
+        self.assertEqual(dash(period=t + 60)['range']['end'], NOW)
+        csv = query.export_csv({'period': str(t)}).decode()
+        self.assertIn('one', csv)
+        self.assertIn('two', csv)
+        self.assertNotIn('three', csv)
+        self.assertNotIn('four', csv)
+
+    def test_version_period_follows_new_versions_and_history_labels(self):
+        self.add_requests(('old', 'r', NOW - 10, '{"out":1}'), ('unknown', 'a', NOW, '{}'))
+        db.save_settings({'historical_labels': {'old': '1.0'}})
+        result = dash(tab='Tokens', period=NOW - 10)
+        self.assertEqual([r['version'] for r in result['version_periods']], ['1.0'])
+        self.assertEqual(result['range']['end'], NOW)
+        self.insert('engine_meta', (NOW - 2, 'b', '2.0', None, None, None, None))
+        self.assertLess(dash(period=NOW - 10)['range']['end'], NOW - 2)
+        with self.assertRaises(query.BadRequest):
+            dash(period=123)
+
+    def test_version_period_uses_live_version_for_a_tied_start(self):
+        self.add_requests(('old', 'r', NOW - 10, '{}'))
+        db.save_settings({'historical_labels': {'old': '9.0'}})
+        self.insert('engine_meta', (NOW - 10, 'b', '2.0', None, None, None, None),
+                    (NOW, 'c', '3.0', None, None, None, None))
+        periods = dash()['version_periods']
+        self.assertEqual([p['version'] for p in periods], ['3.0', '2.0'])
+        with self.assertRaises(query.BadRequest):
+            dash(period=NOW)
+
     def test_versions_events_labels_and_config_changes(self):
         t = NOW - 600
         for i in range(2):

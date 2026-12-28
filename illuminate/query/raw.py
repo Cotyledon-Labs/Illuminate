@@ -8,7 +8,7 @@ import time
 from .. import db, readings, settings_log, state, tiers
 from ..stats import summarize
 from .params import BadRequest, number
-from .scope import Model, load_epochs
+from .scope import Model, load_epochs, period_window, version_periods
 
 PAGED_TABLES = {'requests': ('requests', 'at')}
 # Every /api route. server.py answers the ones that are not stored data.
@@ -106,16 +106,20 @@ def answer(route: str, q: dict):
 
 
 def export_csv(q) -> bytes:
-    start, end = _window(q)
+    period = number(q, 'period')
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=db.FIELDS, extrasaction='ignore')
     writer.writeheader()
     with db.connect() as c:
+        if period is not None:
+            start, end = period_window(version_periods(c, db.setting('historical_labels')), period, time.time())
+        else:
+            start, end = (0, time.time()) if q.get('all') == 'true' else _window(q)
         clause, args = _model(c, q).requests_clause()
         for row in c.execute(f'SELECT {", ".join(db.FIELDS)} FROM requests WHERE at>=? AND at<=? AND {clause} ORDER BY at',
                              (start, end, *args)):
             # Token counts are whole numbers; the columns are REAL.
-            writer.writerow({k: int(v) if k in ('ctx', 'out', 'prompt') and v is not None else v for k, v in zip(db.FIELDS, row)})
+            writer.writerow({k: int(v) if k in ('ctx', 'out', 'prompt', 'cached') and v is not None else v for k, v in zip(db.FIELDS, row)})
     return out.getvalue().encode()
 
 

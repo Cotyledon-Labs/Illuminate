@@ -82,6 +82,11 @@ main, .filters { max-width: 1500px; margin: 14px auto; padding: 0 24px 40px; }
 #filterToggle .chevron { width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 #filterToggle.open { border-color: #33465f; background: var(--panel-2); }
 #filterToggle.open .chevron { transform: translateY(2px) rotate(-135deg); }
+#ranges { min-height: 40px; border-radius: 8px; }
+#rangeLabel, #presets button[aria-pressed=true] { color: var(--accent); }
+#rangeDialog { width: min(560px, 95vw); background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; }
+#rangeDialog::backdrop { background: rgb(0 0 0 / 55%); }
+#rangeDialog .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
 .grid > .card { margin: 0; }
 @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } main, .toolbar { padding-left: 12px; padding-right: 12px; } }
@@ -333,3 +338,17 @@ table.live tr.live-waiting:focus-visible { outline: 1px solid var(--accent); out
 
 /* A rule that sets `display` on an element would otherwise win over the hidden attribute. */
 [hidden] { display: none !important; }
+
+.token-bar { display: grid; grid-template-columns: 112px 1fr auto; gap: 10px; align-items: center; margin: 12px 0; }
+.token-bar .stack { margin: 0; }
+.token-months { max-height: 280px; overflow: auto; }
+.token-calendar { display: flex; align-items: end; gap: 4px; overflow-x: auto; padding-bottom: 6px; }
+.weekdays, .token-week small { font-size: 11px; line-height: 19px; color: var(--muted); }
+.token-week { flex: 1 0 34px; max-width: 64px; text-align: center; }
+.token-week div { height: 86px; display: flex; align-items: end; }
+.token-week b { background: var(--accent); width: 100%; border-radius: 4px 4px 0 0; }
+.token-week i { display: block; height: 16px; margin-top: 3px; border-radius: 3px; background: var(--panel-2); }
+.token-week i::after { content: ""; display: block; height: 100%; border-radius: inherit; background: var(--accent); opacity: var(--intensity); }
+.token-week i.outside { visibility: hidden; }
+.token-share { background: linear-gradient(to right, #5aa9ff35 var(--share), transparent var(--share)); }
+form[data-model] { margin: 12px 0; }

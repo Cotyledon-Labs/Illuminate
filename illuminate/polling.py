@@ -122,7 +122,7 @@ class Slots:
                 # `seen_idle`: the first poll saw it before its first token, so the time to that token is known.
                 run = self.runs[key] = {'id': f'{key}-{self.count}', 'slot': key, 'start': now, 'first': None,
                                         'seen_idle': not generated, 'base': None, 'last': None,
-                                        'prompt': prompt, 'cached': 0, 'out': 0}
+                                        'prompt': prompt, 'cached': None, 'out': 0}
             run['prompt'] = prompt if prompt is not None else run['prompt']
             run['cached'] = slot['cached'] if is_number(slot.get('cached')) else run['cached']
             if generated > run['out']:
@@ -161,10 +161,8 @@ def request_rows(finished: list, epoch: str) -> tuple:
             continue
         at = r['at'] / 1000 if r['at'] > 1e12 else r['at']
         prompt, out = r.get('prompt'), r.get('out')
-        data = {'id': str(r['id']), 'at': at, 'prompt': prompt, 'out': out, 'ttft': r.get('ttft'), 'tps': r.get('tps'),
-                'pf': r.get('pf'), 'ctx': prompt + out if is_number(prompt) and is_number(out) else None}
-        data = {k: v for k, v in data.items() if v is not None}
-        requests.append((epoch, str(r['id']), at, *(data.get(k) if is_number(data.get(k)) else None for k in db.REQUEST_NUMBERS)))
+        ctx = prompt + out if is_number(prompt) and is_number(out) else None
+        requests.append((epoch, str(r['id']), at, *db.request_numbers({**r, 'ctx': ctx})))
         if is_number(r.get('duration')) and r['duration'] >= 0:
             starts.append((epoch, str(r['id']), at, at - r['duration']))
     return requests, starts
@@ -228,7 +226,9 @@ class Collector:
         requests, starts = request_rows(finished or [], epoch)
         store = not 0 <= now - self.stored < STORE_S  # also after the clock was set back
         with db.use(self.id, self.path), self.db.connect() as c:
-            db.insert_requests(c, requests)
+            models = snap.get('models') or []
+            name = self.entry.options.get('model') or (models[0].get('id') if len(models) == 1 else None)
+            db.insert_requests(c, requests, name if isinstance(name, str) and name else None)
             c.executemany('INSERT OR IGNORE INTO observations VALUES (?,?,?,?)', starts)
             if store:
                 version = (snap.get('server') or {}).get('version')

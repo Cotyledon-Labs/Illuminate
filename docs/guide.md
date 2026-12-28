@@ -17,7 +17,7 @@ It has no dependencies beyond Python 3.9 or later (standard library only) and a 
 
 **Dashboard**
 
-- Seven tabs: Overview, Requests, Performance, Memory, Hardware, Analysis and Settings.
+- Eight tabs: Overview, Tokens, Requests, Performance, Memory, Hardware, Analysis and Settings.
 - A live card that shows each running and queued request as a bar: cached prompt, new prompt and output tokens, with wait, prefill and decode timers.
 - Charts for decode and prefill speed, queue depth, memory and KV cache use, with mean, minimum and maximum for each time bucket.
 - Throughput by number of running requests, by engine version and by workload.
@@ -53,7 +53,7 @@ The images show parts of each tab, from one host with a Radiance server and two 
 
 ### Overview
 
-The tiles show the latest values. Below them, each running request has a bar for its cached prompt, new prompt and output tokens.
+The tiles show the latest values. The totals below them count input and output tokens for requests that finished in the selected range. Each running request has a bar for its cached prompt, new prompt and output tokens.
 
 ![Overview tab: tiles and the bars of three running requests](images/overview.png)
 
@@ -62,6 +62,22 @@ The "System power" card splits the estimated wall power by component. It also sh
 ![System power card: 623 W at the wall, split into CPU, two GPUs, motherboard and other parts](images/power.png)
 
 [Full Overview page](screenshots/Illuminate%20-%20Overview%20-%207d.png)
+
+### Tokens
+
+Open **Time range** to pick a preset or enter local dates and times. Leave **To** blank to keep the end at the current time. Leave **From** blank to use the preset duration, or one hour if no preset applies.
+
+Every history tab shares the same selection. You can choose **All time** or a custom range longer than 31 days on any of them. Settings keeps your selection when you return. For **All time**, the daily token average starts on the first day with matching requests.
+
+In **Time range**, choose an **Engine version** to see the full period from its first recorded start until the next version starts. Restarts of the same version and gaps stay in that period. The latest period ends at the current time. If you return to an earlier version, it gets a new entry.
+
+This choice clears the engine version and engine start filters. To combine separate periods for one version, choose **All time** and set **Filters → Engine version**.
+
+Both tabs count all models unless you select one in **Filters**. The totals follow engine version, engine start and setting filters. They include every recorded request that finished in the range. The output charts group days, Monday weeks and months in UTC.
+
+To estimate API cost, open **Set prices** under the model. Enter US dollars per million tokens for new input, cached input and output. Select **Save prices**. Illuminate uses these rates for the model's entire history across servers. It leaves unpriced models out of the estimate.
+
+Input includes cached tokens. When the cache count is unknown, Illuminate uses the new input price. This applies to requests stored before cache tracking began. If a request lacks an input or output count, the totals include only the reported tokens.
 
 ### Requests
 

@@ -70,7 +70,7 @@ export function powerCard(d) {
   const c = r?.components;
   const issues = c?.issues || [];
   const total = (kwh, cost) => (kwh == null ? '—' : `${fmt(kwh, kwh < 10 ? 2 : 1)} kWh${cost == null ? '' : ' · $' + cost.toFixed(2)}`);
-  const period = d.range ? 'Last ' + rangeLabel(Math.round((d.range.end - d.range.start) / 60) / 60) : 'Range';
+  const period = d.range && !d.range.custom && !d.range.all ? 'Last ' + rangeLabel(Math.round((d.range.end - d.range.start) / 60) / 60) : 'Range';
   const all = e.all_time;
   const metered = c?.source === 'meter';
   const model = c ? ['ram', 'nvme', 'network', 'fans'].map((k) =>
@@ -97,7 +97,12 @@ export function modelsCard(d) {
 }
 
 export function render(d) {
-  return liveTiles(d) + modelsCard(d) + runningRequests(d) + concurrencyCard(d) + chartGrid(d, CHARTS, OVERLAY) + powerCard(d);
+  const t = d.tokens;
+  const usage = t ? `<section class="card power-meta"><span>Input tokens <b>${fmt(t.input)}</b></span>
+    <span>Output tokens <b>${fmt(t.output)}</b></span><span>Total <b>${fmt(t.input + t.output)}</b></span>
+    <span>${fmt(t.count)} finished requests in range${t.missing ? ' · incomplete counts' : ''}</span>
+    <span>${esc(t.model || 'All models')}</span></section>` : '';
+  return liveTiles(d) + usage + modelsCard(d) + runningRequests(d) + concurrencyCard(d) + chartGrid(d, CHARTS, OVERLAY) + powerCard(d);
 }
 
 export function live(d) {

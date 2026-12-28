@@ -237,7 +237,7 @@ test('api helpers', async () => {
   assert.deepEqual(calls, [['/api/settings-log?server=a%20b', 'POST', '{"ts":1}']]);
   assert.deepEqual(await saveSettings({}, bad), { ok: false, error: 'nope' });
   assert.deepEqual(await saveSettings({}, worse), { ok: false, error: 'Save failed (HTTP 500)' });
-  const q = new URLSearchParams(dashboardQuery({ tab: 'Hardware', hours: 6, filters: { ...DEFAULT_FILTERS, version: '2.8', from: '2026-01-01T00:00', to: '2026-01-02T00:00' } }));
+  const q = new URLSearchParams(dashboardQuery({ tab: 'Hardware', range: { start: Date.parse('2026-01-01T00:00') / 1000, end: Date.parse('2026-01-02T00:00') / 1000 }, filters: { ...DEFAULT_FILTERS, version: '2.8' } }));
   assert.equal(q.get('tab'), 'Hardware');
   assert.equal(q.get('version'), '2.8');
   assert.equal(q.get('start'), String(Date.parse('2026-01-01T00:00') / 1000));
@@ -260,9 +260,9 @@ test('response cache keeps the most recently used entries', () => {
 });
 
 test('prefetch covers the other data tabs with the same range and filters', () => {
-  const state = { tab: 'Overview', hours: 168, filters: { ...DEFAULT_FILTERS } };
+  const state = { tab: 'Overview', range: { hours: 168 }, filters: { ...DEFAULT_FILTERS } };
   const queries = prefetchQueries(state);
-  assert.deepEqual(queries.map((q) => new URLSearchParams(q).get('tab')), ['Requests', 'Performance', 'Memory', 'Hardware', 'Analysis']);
+  assert.deepEqual(queries.map((q) => new URLSearchParams(q).get('tab')), ['Tokens', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis']);
   assert.ok(queries.every((q) => new URLSearchParams(q).get('hours') === '168'));
   assert.ok(prefetchQueries({ ...state, compare: 'cpu.boost' }).every((q) => !q.includes('compare')));
   // Only the tabs that the selected server shows.
@@ -278,10 +278,10 @@ test('filters', () => {
   assert.match(html, /active 50%/);
   assert.doesNotMatch(filtersHtml({}, DEFAULT_FILTERS), /Samples in range/);
   const root = new FakeElement();
-  for (const [id, value] of Object.entries({ fMode: 'all', fVersion: 'v', fEpoch: 'e', fFrom: '', fTo: '', fConcurrent: '2', fWorkload: 'decode' })) {
+  for (const [id, value] of Object.entries({ fMode: 'all', fVersion: 'v', fEpoch: 'e', fConcurrent: '2', fWorkload: 'decode' })) {
     root.children['#' + id] = { value };
   }
-  assert.deepEqual(readFilters(root), { mode: 'all', version: 'v', epoch: 'e', from: '', to: '', concurrent: '2', workload: 'decode', model: '', settings: '' });
+  assert.deepEqual(readFilters(root), { mode: 'all', version: 'v', epoch: 'e', concurrent: '2', workload: 'decode', model: '', settings: '' });
   assert.doesNotMatch(html, /fModel/);  // one model: no choice
 });
 
@@ -291,24 +291,28 @@ test('a model choice shows once there are several models', () => {
   assert.match(html, /<option value="" selected>Most requests \(other\)<\/option>/);
   assert.match(html, /<option value="flashnext">flashnext<\/option>/);
   assert.match(html, /Model other · another model worked in 12.5% of the range/);
+  const tokens = filtersHtml({ ...data, tab: 'Tokens' }, DEFAULT_FILTERS);
+  assert.match(tokens, /<option value="" selected>All models<\/option>/);
+  assert.match(tokens, /<label hidden>Averaging/);
+  assert.doesNotMatch(tokens, /another model worked|Most requests|fFrom/);
   const root = new FakeElement();
-  for (const id of ['fMode', 'fVersion', 'fEpoch', 'fFrom', 'fTo', 'fConcurrent', 'fWorkload']) root.children['#' + id] = { value: '' };
+  for (const id of ['fMode', 'fVersion', 'fEpoch', 'fConcurrent', 'fWorkload']) root.children['#' + id] = { value: '' };
   root.children['#fModel'] = { value: 'flashnext' };
   assert.equal(readFilters(root).model, 'flashnext');
-  const q = new URLSearchParams(dashboardQuery({ tab: 'Overview', hours: 1, filters: { ...DEFAULT_FILTERS, model: 'other' } }));
+  const q = new URLSearchParams(dashboardQuery({ tab: 'Overview', range: { hours: 1 }, filters: { ...DEFAULT_FILTERS, model: 'other' } }));
   assert.equal(q.get('model'), 'other');
 });
 
 test('the query names the server, and leaves it out when there is none', () => {
-  const state = { tab: 'Overview', hours: 1, filters: DEFAULT_FILTERS };
+  const state = { tab: 'Overview', range: { hours: 1 }, filters: DEFAULT_FILTERS };
   assert.equal(new URLSearchParams(dashboardQuery({ ...state, server: 'llama' })).get('server'), 'llama');
   assert.equal(new URLSearchParams(dashboardQuery({ ...state, server: '' })).has('server'), false);
-  const paged = new URLSearchParams(dashboardQuery({ tab: 'Requests', hours: 1, filters: DEFAULT_FILTERS,
+  const paged = new URLSearchParams(dashboardQuery({ tab: 'Requests', range: { hours: 1 }, filters: DEFAULT_FILTERS,
     ui: { requests: { page: 2, pageSize: 25, sortKey: 'ttft', descending: false, filter: 'ab' } } }));
   assert.deepEqual(['rq_page', 'rq_size', 'rq_sort', 'rq_dir', 'rq_id'].map((k) => paged.get(k)), ['2', '25', 'ttft', 'asc', 'ab']);
-  const plain = new URLSearchParams(dashboardQuery({ tab: 'Requests', hours: 1, filters: DEFAULT_FILTERS, ui: { requests: { page: 0, pageSize: 10, sortKey: 'at', descending: true, filter: '' } } }));
+  const plain = new URLSearchParams(dashboardQuery({ tab: 'Requests', range: { hours: 1 }, filters: DEFAULT_FILTERS, ui: { requests: { page: 0, pageSize: 10, sortKey: 'at', descending: true, filter: '' } } }));
   assert.equal(plain.has('rq_id'), false);
-  assert.equal(new URLSearchParams(dashboardQuery({ tab: 'Overview', hours: 1, filters: DEFAULT_FILTERS, ui: { requests: { page: 2 } } })).has('rq_page'), false);
+  assert.equal(new URLSearchParams(dashboardQuery({ tab: 'Overview', range: { hours: 1 }, filters: DEFAULT_FILTERS, ui: { requests: { page: 2 } } })).has('rq_page'), false);
 });
 
 test('settings filters: choose, list, remove and send', () => {
@@ -362,12 +366,12 @@ test('settings filters: choose, list, remove and send', () => {
   assert.equal(hidden.value, '');
   mountFilters(new FakeElement(), data); // no settings section: nothing to wire
 
-  for (const id of ['fMode', 'fVersion', 'fEpoch', 'fFrom', 'fTo', 'fConcurrent', 'fWorkload']) root.children['#' + id] = { value: '' };
+  for (const id of ['fMode', 'fVersion', 'fEpoch', 'fConcurrent', 'fWorkload']) root.children['#' + id] = { value: '' };
   hidden.value = chosen;
   assert.equal(readFilters(root).settings, chosen);
-  const q = new URLSearchParams(dashboardQuery({ tab: 'Analysis', hours: 1, compare: 'cpu.boost', filters: { ...DEFAULT_FILTERS, settings: chosen } }));
+  const q = new URLSearchParams(dashboardQuery({ tab: 'Analysis', range: { hours: 1 }, compare: 'cpu.boost', filters: { ...DEFAULT_FILTERS, settings: chosen } }));
   assert.equal(q.get('settings'), chosen);
   assert.equal(q.get('compare'), 'cpu.boost');
   // The comparison belongs to the Analysis tab only, so other tabs keep their cache keys.
-  assert.equal(new URLSearchParams(dashboardQuery({ tab: 'Overview', hours: 1, compare: 'cpu.boost', filters: DEFAULT_FILTERS })).get('compare'), null);
+  assert.equal(new URLSearchParams(dashboardQuery({ tab: 'Overview', range: { hours: 1 }, compare: 'cpu.boost', filters: DEFAULT_FILTERS })).get('compare'), null);
 });

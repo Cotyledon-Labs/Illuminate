@@ -4,7 +4,8 @@
 import { ResponseCache, addChange, dashboardQuery, getJSON, prefetchQueries, reloadInterval, saveSettings } from './api.js';
 import { draw, layout, tooltipHtml } from './chart.js';
 import { DEFAULT_FILTERS, FILTER_TABS, activeCount, filtersHtml, mountFilters, readFilters } from './filters.js';
-import { RANGES, TABS, esc, pageTitle, rangeLabel } from './format.js';
+import { TABS, esc, pageTitle } from './format.js';
+import { mountRange, rangeText, readRange } from './range.js';
 import { LiveRequests } from './live.js';
 import { patchRows } from './livetable.js';
 import { morph } from './morph.js';
@@ -18,8 +19,9 @@ import * as overview from './tabs/overview.js';
 import * as performance from './tabs/performance.js';
 import * as requests from './tabs/requests.js';
 import * as settings from './tabs/settings.js';
+import * as tokens from './tabs/tokens.js';
 
-const VIEWS = { Overview: overview, Requests: requests, Performance: performance, Memory: memory, Hardware: hardware, Analysis: analysis, Settings: settings };
+const VIEWS = { Overview: overview, Tokens: tokens, Requests: requests, Performance: performance, Memory: memory, Hardware: hardware, Analysis: analysis, Settings: settings };
 const $ = (id) => document.getElementById(id);
 const cache = new ResponseCache();
 let running = new LiveRequests();
@@ -36,7 +38,7 @@ function drawRunning() {
 const startRunning = () => { if (!frame) frame = requestAnimationFrame(drawRunning); };
 
 const state = {
-  server: '', servers: [], tab: 'Overview', hours: 1, filters: { ...DEFAULT_FILTERS }, compare: '', data: null, loadedAt: 0, seq: 0, showFilters: false,
+  server: '', servers: [], tab: 'Overview', range: { hours: 1 }, filters: { ...DEFAULT_FILTERS }, compare: '', data: null, loadedAt: 0, seq: 0, showFilters: false,
   ui: { requests: { page: 0, pageSize: 10, sortKey: 'at', descending: true, filter: '' }, changes: { page: 0, pageSize: 10, showHidden: false, draft: null, note: '' }, config: null },
 };
 
@@ -49,12 +51,13 @@ function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   state.server = p.get('server') || '';
   if (TABS.includes(p.get('tab'))) state.tab = p.get('tab');
-  const hours = Number(p.get('hours'));
-  if (RANGES.includes(hours)) state.hours = hours;
+  state.range = readRange(p);
 }
 
 function writeHash() {
-  history.replaceState(null, '', `#tab=${encodeURIComponent(state.tab)}&hours=${state.hours}` + (state.server ? `&server=${encodeURIComponent(state.server)}` : ''));
+  const params = new URLSearchParams({ tab: state.tab, ...state.range });
+  if (state.server) params.set('server', state.server);
+  history.replaceState(null, '', '#' + params);
 }
 
 // Make the content of `node` match `html`. Only what differs changes.
@@ -67,9 +70,10 @@ function update(node, html) {
 const setAttribute = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
 
 function renderNav() {
-  document.title = pageTitle(state.tab, state.hours);
+  const label = rangeText(state.range, state.data);
+  document.title = pageTitle(state.tab, label);
   update($('tabs'), currentTabs().map((t) => `<button role="tab" class="${t === state.tab ? 'on' : ''}" data-tab="${t}">${t}</button>`).join(''));
-  update($('ranges'), RANGES.map((h) => `<button class="${h === state.hours ? 'on' : ''}" data-hours="${h}">${rangeLabel(h)}</button>`).join(''));
+  $('rangeLabel').textContent = label;
   const n = activeCount(state.filters);
   const toggle = $('filterToggle');
   update(toggle, `${n ? `Filters (${n})` : 'Filters'}<span class="chevron" aria-hidden="true"></span>`);
@@ -202,7 +206,7 @@ async function load() {
 // After the first load of a range, fetch the other tabs one at a time so switching to them draws at once.
 let prefetched = '';
 async function prefetch() {
-  const key = dashboardQuery({ ...state, tab: '' });
+  const key = dashboardQuery({ ...state, tab: 'Overview' });
   if (key === prefetched) return;
   prefetched = key;
   for (const query of prefetchQueries(state, currentTabs())) {
@@ -243,7 +247,7 @@ async function onStreamEvent() {
   if (!state.data || state.tab === 'Settings') return;
   busy = true;
   try {
-    if (!state.filters.to && Date.now() - state.loadedAt >= reloadInterval(state.data)) await load();
+    if (!state.range.end && Date.now() - state.loadedAt >= reloadInterval(state.data)) await load();
     else await loadLive();
   } catch (error) {
     showError(error);
@@ -258,6 +262,7 @@ function renderServers() {
   const select = $('serverSelect');
   if (select) select.onchange = () => {
     state.server = select.value;
+    if (state.range.period != null) state.range = { hours: 1 };
     state.data = null;
     state.filters = { ...DEFAULT_FILTERS }; // versions, starts and settings belong to one server
     state.compare = '';
@@ -309,15 +314,14 @@ async function init() {
     renderNav();
     switchView();
   };
-  $('ranges').onclick = (ev) => {
-    const hours = Number(ev.target.dataset?.hours);
-    if (!hours) return;
-    state.hours = hours;
-    state.filters.from = state.filters.to = '';
+  mountRange($, state, range => {
+    if (range.period != null) Object.assign(state.filters, { epoch: '', version: '' });
+    state.range = range;
+    state.ui.requests.page = 0;
     writeHash();
     renderNav();
     switchView();
-  };
+  });
   $('filterToggle').onclick = () => { state.showFilters = !state.showFilters; renderNav(); if (state.data) renderFilters(); };
   let resizeTimer;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state.data && mountCharts($('main')), 150); });

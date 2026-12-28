@@ -74,7 +74,9 @@ The engine reports its slot count in `max_num_seqs`. When all models together ha
 
 The slot lines keep their place, so requests that come and go do not move the page. The page draws frames only while requests run.
 
-The page keeps the last 24 dashboard responses in memory. After a tab loads, the page fetches the other tabs for the same range and filters in the background, one at a time. A tab switch then draws the stored response at once and replaces it with fresh data when the reload arrives. The Settings tab is never stored, so its form never shows old values.
+The page keeps the last 24 dashboard responses in memory. For ranges up to 31 days, it fetches the other tabs in the background, one at a time. It skips this step for All time. A tab switch draws the stored response while the new data loads. The page never stores the Settings tab.
+
+The time picker reads `version_periods` from the dashboard. Each period starts at the first observation of a different known version. The dashboard and CSV export resolve `period` (the start timestamp) on each request. They exclude the next version's first instant. The page skips background loads for these periods.
 
 The server compresses responses of 2 kB or more with gzip when the browser accepts it.
 
@@ -130,7 +132,7 @@ The engine can keep more than one model resident. Each model has its own `/histo
 - **Errors and restarts.** Collector status lists the errors of the other models in `model_errors`. An error for one other model does not stop the collector from starting the models after it. If a model comes back before its old thread ends, the collector waits for that thread.
 - **Storage.** The first model that the collector registers keeps the plain tables (`engine_1s` and the others). The collector registers the primary model first, so on a new database that model gets the plain tables. If the primary model changes later, the new model gets suffixed tables and the old data keeps its model name. Each other model gets the same tables with a suffix, for example `engine_1s_m2`. The `models` table maps each model to its suffix.
 - **Engine starts.** Engine starts of other models get the key `<started_at>@<model>`, because two engines can start in the same second and each numbers its requests from 1.
-- **Dashboard.** With more than one stored model, the filter panel has a "Model" choice. The default is the model with the most finished requests in the range, never a sum over models. Charts, statistics, engine starts, versions, requests and scheduler counts then belong to that model.
+- **Dashboard.** With more than one stored model, the filter panel has a "Model" choice. Speed charts and request statistics default to the model with the most finished requests in the range. Token totals on Overview and Tokens default to all models.
 - **Shared time.** A row counts as shared when another model has working readings in it. The filter panel shows the shared share of the range. The GPU figures on the Hardware tab leave out shared rows, because the cards serve both models. In rows of a minute or longer, one working reading marks the whole row as shared.
 - **Live card.** Each row shows its model, for example `#12 · flashnext`. The title counts per model, for example "flashnext 2 of 6 · other 1 of 4".
 
@@ -217,7 +219,11 @@ In Chrome, a switch to a tab that the page already stored drew in 2–19 ms. The
 
 Other choices that keep requests short:
 
-- A finished request is one row of the `requests` table: `epoch`, `id`, `at` and the number columns `ttft`, `tps`, `pf`, `ctx`, `out` and `prompt`. Nothing else is stored, and there is no JSON column. The server runs the per-request context queries only for the rows of the table's current page (10, 25, 50 or 100 rows, default 10). The page, sort column, direction and ID filter are the query parameters `rq_page`, `rq_size`, `rq_sort`, `rq_dir` and `rq_id`. The context columns cannot sort. The statistics, the plots and the first-token histogram read only the number columns of the newest `request_plot_max` requests (setting, 500 to 20,000, default 5,000). Without a chosen version or engine start, those are the requests of the current engine version. Only the "in range" count covers the whole range. The response has them as `request_points` (context, speed and first-token time), `request_ttft_counts` and `request_plot`. A range with 100,000 requests answers in about 40 ms on a laptop (synthetic data, SQLite on SSD); the table's page is the only part that does per-request work.
+- A finished request has one row in `requests`. Its key is `epoch`, `id` and `at`. The number columns are `ttft`, `tps`, `pf`, `ctx`, `out`, `prompt` and `cached`. The optional `model` column holds the model name when a polling adapter can identify it. Radiance uses the model from the epoch. Older rows keep nulls in both new columns.
+- `query/requests.py` sums the token counts by finish time. The Tokens tab groups output by UTC day and counts by model. If the model is unknown on a polling server, the group uses the server ID. The dashboard sends one model's rates per save. `db.save_settings` merges them into `token_prices` in a write transaction.
+- The Requests tab runs context queries only for the current page (10, 25, 50 or 100 rows, default 10). The query parameters are `rq_page`, `rq_size`, `rq_sort`, `rq_dir` and `rq_id`. The context columns cannot sort.
+- The plots and statistics use the newest `request_plot_max` requests (500 to 20,000, default 5,000). Without a version or engine start filter, they use the current engine version. The "in range" count covers the full range. The response includes `request_points` (context, speed and first-token time), `request_ttft_counts` and `request_plot`.
+- A query over 100,000 requests took about 40 ms on a laptop with synthetic data and SQLite on SSD.
 - The server keeps the first and last time of each engine epoch in memory. Each request reads only the `engine_meta` and `requests` rows added since the previous request.
 - Chart points keep 4 significant digits of the series peak.
 

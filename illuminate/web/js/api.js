@@ -27,7 +27,7 @@ export const addChange = (server, change, fetchImpl = fetch) =>
 // Query string for the dashboard from UI state.
 export function dashboardQuery(state) {
   const f = state.filters;
-  const params = new URLSearchParams({ tab: state.tab, hours: String(state.hours), mode: f.mode });
+  const params = new URLSearchParams({ tab: state.tab, ...state.range, mode: f.mode });
   if (state.server) params.set('server', state.server);
   for (const key of ['version', 'epoch', 'concurrent', 'workload', 'model', 'settings']) if (f[key]) params.set(key, f[key]);
   if (state.tab === 'Analysis' && state.compare) params.set('compare', state.compare);
@@ -39,8 +39,6 @@ export function dashboardQuery(state) {
     params.set('rq_dir', rq.descending ? 'desc' : 'asc');
     if (rq.filter) params.set('rq_id', rq.filter);
   }
-  if (f.from) params.set('start', String(Date.parse(f.from) / 1000));
-  if (f.to) params.set('end', String(Date.parse(f.to) / 1000));
   return params.toString();
 }
 
@@ -73,6 +71,8 @@ export class ResponseCache {
 // Queries for the other tabs with the same range and filters, loaded in the background.
 // Settings is left out: it holds a form that must never show stale values.
 export function prefetchQueries(state, tabs = TABS) {
+  const { all, period, start, end } = state.range;
+  if (all || period != null || (end ?? Date.now() / 1000) - start > 31 * 86400) return [];
   // A comparison is heavy, so only the Analysis tab's own load asks for it.
   return tabs.filter((tab) => tab !== state.tab && tab !== 'Settings').map((tab) => dashboardQuery({ ...state, tab, compare: '' }));
 }
