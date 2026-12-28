@@ -2,31 +2,59 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { render, mount, cost } from '../../illuminate/web/js/tabs/tokens.js';
 import * as overview from '../../illuminate/web/js/tabs/overview.js';
+import { activity } from '../../illuminate/web/js/tabs/tokenActivity.js';
 
-const row = { count: 2, input: 1000000, cached: 250000, unknown: 1000, output: 500000, missing: 0 };
+const row = { count: 2, input: 1000000, cached: 250000, estimated: 50000, estimated_input: 200000, rate_input: 1000, unknown: 1000, output: 500000, missing: 0 };
 const rates = { input: 2, output: 8, cached: 0.2 };
-const data = { tokens: { ...row, models: { '<test>': row }, days: { 0: 500000 } },
+
+test('calendar days, Monday weeks and peak hours follow browser time through DST', () => {
+  const tz = process.env.TZ;
+  try {
+    process.env.TZ = 'America/New_York';
+    const minute = iso => Date.parse(iso) / 60000;
+    const minutes = { [minute('2026-11-01T03:30Z')]: 4, [minute('2026-11-01T05:30Z')]: 5,
+      [minute('2026-11-01T06:30Z')]: 7, [minute('2026-11-02T05:30Z')]: 8 };
+    const a = activity(minutes, { all: true, start: 0, end: Date.parse('2026-11-02T06:00Z') / 1000 });
+    assert.deepEqual([...a.Day.values()], [4, 12, 8]);
+    assert.deepEqual([...a.Week.values()], [16, 8]);
+    assert.deepEqual([...a.Month.values()], [4, 20]);
+    assert.equal(a.hours[1], 12);
+    assert.equal(a.hours[23], 4);
+    assert.deepEqual(a.weekdays, [8, 0, 0, 0, 0, 4, 12]);
+    process.env.TZ = 'Asia/Kathmandu';
+    const b = activity(minutes, { all: true, end: Date.parse('2026-11-02T06:00Z') / 1000 });
+    assert.deepEqual([...b.Day.values()], [16, 8]);
+    assert.equal(b.hours[9], 4);
+    process.env.TZ = 'America/Santiago';
+    const noon = new Date(2026, 8, 9, 12).getTime();
+    const c = activity({ [noon / 60000]: 123 }, { start: new Date(2026, 8, 5).getTime() / 1000, end: noon / 1000 });
+    assert.deepEqual([...c.Day.values()], [0, 0, 0, 0, 123]);
+  } finally {
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  }
+});
+const data = { tokens: { ...row, models: { '<test>': row }, minutes: { 0: 500000 } },
   range: { start: 0, end: 40 * 86400 }, token_prices: { '<test>': rates } };
 
 test('cached input is charged once and unknown cache uses the normal input rate', () => {
   assert.equal(cost(row, rates), 5.55);
   assert.equal(cost(row), null);
   const html = render(data);
-  for (const text of ['&lt;test&gt;', '$5.55', 'Jan 1970', 'Feb 1970', 'Busiest day', 'Unknown cache', '1970-01-01']) assert.ok(html.includes(text), text);
+  for (const text of ['&lt;test&gt;', '$5.55', 'Busiest day', 'Peak hour', 'Peak weekday', 'Cache reuse', 'estimated', 'hit rate']) assert.ok(html.includes(text), text);
   assert.ok(!html.includes('<test>'));
-  assert.match(html, /1970-01-01 to 1970-02-10/);
-  assert.match(render({ ...data, range: { ...data.range, all: true }, tokens: { ...data.tokens, days: { 39: 500000 } } }), /1970-02-09 to 1970-02-10/);
+  assert.doesNotMatch(html, /Unknown cache|Cache unknown/);
   assert.match(render({ ...data, token_prices: { '<test>': { ...rates, cached: 0, input: 0, output: 0.001 } } }), /&lt;\$0.01/);
   assert.match(overview.render(data), /Input tokens.*Output tokens/s);
 });
 
 test('partial data, no pricing and zero usage stay distinct', () => {
   const zero = { count: 1, input: 0, cached: 0, unknown: 0, output: 0, missing: 1 };
-  const d = { ...data, tokens: { ...zero, models: { a: zero }, days: { 0: 0 } } };
+  const d = { ...data, tokens: { ...zero, models: { a: zero }, minutes: { 0: 0 } } };
   assert.match(render(d), /Set prices/);
   assert.match(render(d), /incomplete/);
   assert.doesNotMatch(render(d), /NaN|Infinity/);
-  assert.match(render({ ...data, tokens: { ...row, models: { a: zero, '<test>': row }, days: { 1: 4, 2: 12 } } }), /1 of 2/);
+  assert.match(render({ ...data, tokens: { ...row, models: { a: zero, '<test>': row }, minutes: { 1: 4, 2: 12 } } }), /1 of 2/);
   assert.match(render({ tokens: { count: 0 } }), /No finished requests/);
   assert.match(render({ ...data, tokens: { ...data.tokens, unknown: 0 }, token_prices: { '<test>': { ...rates, output: 0, cached: 0, input: 0 } } }), /\$0.00/);
 });
@@ -36,7 +64,7 @@ test('saving sends only the edited model and reports failures', async () => {
   const form = { dataset: { model: '__proto__' }, elements: { input: { value: '1' }, cached: { value: '0' }, output: { value: '2' } }, querySelector: () => note };
   let saved, refreshed = 0;
   const ctx = { refresh: () => refreshed++, save: async (v) => { saved = v; return { ok: true }; } };
-  mount({ querySelectorAll: () => [form] }, data, ctx);
+  mount({ querySelectorAll: selector => selector.startsWith('form') ? [form] : [] }, data, ctx);
   const submit = () => form.onsubmit({ preventDefault() {} });
   await submit();
   assert.deepEqual(saved.token_prices.__proto__, { input: 1, cached: 0, output: 2 });
@@ -48,4 +76,41 @@ test('saving sends only the edited model and reports failures', async () => {
   ctx.save = async () => { throw Error('offline'); };
   await submit();
   assert.equal(note.textContent, 'offline');
+});
+
+test('unclassified input does not set the scale and price assumptions stay visible', () => {
+  const sparse = { ...row, unknown: 3000000000, input: 3001000000, estimated: 0, estimated_input: 0, rate_input: 0 };
+  const html = render({ ...data, tokens: { ...data.tokens, ...sparse, models: { a: sparse } } });
+  assert.match(html, /25%/);
+  assert.match(html, /new input price/);
+  assert.doesNotMatch(html, /width:99\.9|NaN|Infinity/);
+});
+
+test('activity granularity updates without fetching data and survives redraws', () => {
+  const ui = {};
+  const button = { dataset: { period: 'Month' } };
+  let panel;
+  const root = { querySelectorAll: selector => selector.startsWith('form') ? [] : [button] };
+  mount(root, data, { ui, redraw: () => { panel = render(data, { ui }); } });
+  button.onclick();
+  assert.match(panel, /Jan 1970/);
+  assert.match(render(data, { ui }), /data-period="Month" aria-pressed="true"/);
+});
+
+test('daily squares page through three local calendar months at a time', () => {
+  const start = new Date(2024, 0, 1).getTime() / 1000;
+  const end = new Date(2024, 5, 30, 12).getTime() / 1000;
+  const d = { ...data, range: { start, end }, tokens: { ...data.tokens, minutes: { [start / 60]: 20, [end / 60]: 80 } } };
+  const ui = {};
+  const html = render(d, { ui });
+  assert.match(html, /Apr 2024.*Jun 2024/s);
+  assert.equal((html.match(/class="heat-day"/g) || []).length, 91);
+  const prev = { dataset: { months: '3' } };
+  let panel;
+  const root = { querySelectorAll: selector => selector.includes('months') ? [prev] : [] };
+  mount(root, d, { ui, redraw: () => { panel = render(d, { ui }); } });
+  prev.onclick();
+  assert.match(panel, /Feb 29/);
+  assert.equal((panel.match(/class="heat-day"/g) || []).length, 91);
+  assert.match(panel, /20 output tokens/);
 });

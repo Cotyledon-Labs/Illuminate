@@ -19,7 +19,7 @@ class TokenTests(Base):
         self.assertEqual(data['range']['start'], old)
         usage = data['tokens']
         self.assertEqual((usage['input'], usage['output'], usage['cached'], usage['unknown']), (60, 15, 12, 30))
-        self.assertEqual(len(usage['days']), 2)
+        self.assertEqual(usage['minutes'], {int(old // 60): 3, int(NOW // 60): 12})
         self.assertEqual(usage['models']['new@2']['cached'], 12)
         self.assertEqual(dash(all='true')['tokens']['input'], 60)
         self.assertEqual(dash()['tokens']['output'], 12)
@@ -48,13 +48,13 @@ class TokenTests(Base):
             with self.assertRaises(ValueError):
                 settings.validate({'token_prices': invalid}, db.settings())
 
-    def test_all_time_includes_host_history_and_keeps_request_days(self):
+    def test_all_time_includes_host_history_and_keeps_request_minutes(self):
         self.add_estimates((NOW - 1000000, 5, [], 0, 0, 0, 90, 5, 6))
         self.add_requests(('1', 'a', NOW - 10, '{"prompt":10,"out":5}'))
         self.sql("UPDATE requests SET model='Orchid'")
         data = dash(tab='Tokens', all='true')
         self.assertEqual(data['range']['start'], NOW - 1000000)
-        self.assertEqual(list(data['tokens']['days']), [int((NOW - 10) // 86400)])
+        self.assertEqual(data['tokens']['minutes'], {int((NOW - 10) // 60): 5})
         self.assertEqual(data['tokens']['models']['Orchid']['output'], 5)
 
     def test_every_history_tab_and_csv_keep_long_ranges(self):

@@ -4,7 +4,7 @@ from __future__ import annotations
 import bisect
 import math
 
-from .. import db, tiers
+from .. import db, state, tiers
 from ..stats import is_number, request_context, summarize_sorted
 from .params import REQUEST_SORTS, WAIT_SQL
 from .samples import _q
@@ -66,31 +66,63 @@ def request_scope(c, start, end, epochs, model, chosen):
     return where, args
 
 
+# Radiance reports pf = fresh / prefill_s, rounded to four significant digits.
+# The first token time includes the queue wait. IDs can repeat across finishes.
+FRESH_SQL = """CASE WHEN cached IS NULL AND prompt>0 AND pf>0 AND ttft>0 THEN
+    round(pf * (ttft - (SELECT min(wait_s) FROM request_waits w
+        WHERE w.epoch=r.epoch AND w.id=r.id AND w.ts<=r.at AND w.wait_s>=0 AND w.wait_s<r.ttft
+        AND w.ts>coalesce((SELECT max(p.at) FROM requests p
+                           WHERE p.epoch=r.epoch AND p.id=r.id AND p.at<r.at), -1)))) END"""
+
+
 def token_usage(c, start, end, epochs, model, chosen, detail):
-    """Count each finished request once. Unknown cache status is a subset of input."""
+    """Group Tokens by minute so the browser can apply local clock boundaries."""
     where, args = request_scope(c, start, end, epochs, model, chosen)
-    group = 'epoch, model, CAST(at / 86400 AS INTEGER)' if detail else 'NULL, NULL, NULL'
+    group = 'epoch, model, CAST(at / 60 AS INTEGER)' if detail else 'NULL, NULL, NULL'
+    estimate = detail and state.servers.get(db.current_server(), {}).get('type', 'radiance') == 'radiance'
+    # LIMIT -1 keeps SQLite from evaluating the wait subquery once for each sum.
     sql = f"""SELECT {group}, count(*), sum(CASE WHEN prompt>=0 THEN prompt ELSE 0 END),
               sum(CASE WHEN out>=0 THEN out ELSE 0 END),
               sum(CASE WHEN cached BETWEEN 0 AND prompt THEN cached ELSE 0 END),
               sum(CASE WHEN cached BETWEEN 0 AND prompt THEN 0 WHEN prompt>0 THEN prompt ELSE 0 END),
-              sum(CASE WHEN prompt>=0 AND out>=0 THEN 0 ELSE 1 END)
-              FROM requests WHERE {where}"""
-    fields = ('count', 'input', 'output', 'cached', 'unknown', 'missing')
+              sum(CASE WHEN prompt>=0 AND out>=0 THEN 0 ELSE 1 END),
+              sum(CASE WHEN fresh BETWEEN 1 AND prompt THEN prompt-fresh ELSE 0 END),
+              sum(CASE WHEN fresh BETWEEN 1 AND prompt THEN prompt ELSE 0 END)
+              FROM (SELECT epoch, model, at, prompt, out, cached, {FRESH_SQL if estimate else 'NULL'} AS fresh
+                    FROM requests r WHERE {where} LIMIT -1)"""
+    fields = ('count', 'input', 'output', 'cached', 'unknown', 'missing', 'estimated', 'estimated_input', 'rate_input')
     totals = dict.fromkeys(fields, 0)
-    models, days = {}, {}
+    models, minutes = {}, {}
     first = tiers.plain_model(c)
-    for epoch, name, day, *values in c.execute(sql + (' GROUP BY 1, 2, 3' if detail else ''), args):
-        counts = {key: int(value or 0) for key, value in zip(fields, values)}
+    rates = {}
+    if estimate:
+        for key, suffix in (tiers.model_suffixes(c) or {None: ''}).items():
+            table = 'engine_1m' + suffix
+            if 'hit' in tiers.columns(c, table):
+                rates[key] = table
+    for epoch, name, minute, *values in c.execute(sql + (' GROUP BY 1, 2, 3' if detail else ''), args):
+        counts = {key: int(value or 0) for key, value in zip(fields, [*values, 0])}
         targets = [totals]
         if detail:
-            name = name or epoch_model(epoch, first) or 'Unknown model'
-            targets.append(models.setdefault(name, dict.fromkeys(fields, 0)))
-            days[day] = days.get(day, 0) + counts['output']
+            name = name or epoch_model(epoch, first)
+            # 'hit' is the engine's cumulative prefix hit ratio sampled in this minute.
+            # Use it only for input still missing a split after the timing estimate.
+            remaining = counts['unknown'] - counts['estimated_input']
+            if remaining and name in rates:
+                rate = c.execute(f'SELECT hit FROM {rates[name]} WHERE ts=? AND hit BETWEEN 0 AND 1',
+                                 (minute * 60,)).fetchone()
+                if rate:
+                    counts['estimated'] += round(rate[0] * remaining)
+                    counts['rate_input'] = remaining
+                    counts['estimated_input'] += remaining
+            counts['unknown'] -= counts['estimated_input']
+            counts['cached'] += counts['estimated']
+            targets.append(models.setdefault(name or 'Unknown model', dict.fromkeys(fields, 0)))
+            minutes[minute] = minutes.get(minute, 0) + counts['output']
         for target in targets:
             for key, value in counts.items():
                 target[key] += value
-    return dict(totals, models=models, days=days)
+    return dict(totals, models=models, minutes=minutes)
 
 
 def load_requests(c, start, end, epochs: EpochLookup, model: Model, chosen: list | None, paging: dict,

@@ -138,7 +138,7 @@ function mountCharts(root, data = state.data) {
 }
 
 const context = () => ({
-  ui: state.ui, query: dashboardQuery(state), save: saveSettings, refresh: () => load(),
+  ui: state.ui, query: dashboardQuery(state), save: saveSettings, refresh: () => load(), redraw: renderMain,
   compare: (key) => { state.compare = key; load(); },
   addChange: (change) => addChange(state.server, change),
 });
@@ -262,6 +262,7 @@ function renderServers() {
   const select = $('serverSelect');
   if (select) select.onchange = () => {
     state.server = select.value;
+    state.ui.tokenOffset = 0;
     if (state.range.period != null) state.range = { hours: 1 };
     state.data = null;
     state.filters = { ...DEFAULT_FILTERS }; // versions, starts and settings belong to one server
@@ -317,6 +318,7 @@ async function init() {
   mountRange($, state, range => {
     if (range.period != null) Object.assign(state.filters, { epoch: '', version: '' });
     state.range = range;
+    state.ui.tokenOffset = 0;
     state.ui.requests.page = 0;
     writeHash();
     renderNav();

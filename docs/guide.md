@@ -73,11 +73,17 @@ In **Time range**, choose an **Engine version** to see the full period from its 
 
 This choice clears the engine version and engine start filters. To combine separate periods for one version, choose **All time** and set **Filters → Engine version**.
 
-Both tabs count all models unless you select one in **Filters**. The totals follow engine version, engine start and setting filters. They include every recorded request that finished in the range. The output charts group days, Monday weeks and months in UTC.
+Overview and Tokens count all models unless you select one in **Filters**. The totals follow engine version, engine start and setting filters. They include every recorded request that finished in the range.
+
+The charts use your browser's local time. Choose **Day**, **Week** or **Month** to group output tokens by request finish time. Weeks start on Monday. The arrows on **Daily output** move three months at a time. Hover over a square for the date and count.
+
+**Busiest day** shows the date with the most output. **Peak hour** and **Peak weekday** show which hour of the day and day of the week had the most output across the range.
 
 To estimate API cost, open **Set prices** under the model. Enter US dollars per million tokens for new input, cached input and output. Select **Save prices**. Illuminate uses these rates for the model's entire history across servers. It leaves unpriced models out of the estimate.
 
-Input includes cached tokens. When the cache count is unknown, Illuminate uses the new input price. This applies to requests stored before cache tracking began. If a request lacks an input or output count, the totals include only the reported tokens.
+**Cache reuse** compares cached and new input where Illuminate can tell them apart. Expand the coverage line to see how much input has measurements or estimates. For older Radiance requests, Illuminate first estimates reuse from prefill speed and time. Otherwise it uses the model's cumulative hit rate from the minute the request finished, when available.
+
+API estimates use these cache estimates and charge unclassified tokens at the new input price. If a request lacks an input or output count, the totals include only the reported tokens.
 
 ### Requests
 
