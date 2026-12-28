@@ -20,6 +20,16 @@ async function post(url, values, fetchImpl) {
 
 export const saveSettings = (values, fetchImpl = fetch) => post('/api/settings', values, fetchImpl);
 
+// Ask a power meter once with settings that are not saved: {reply, fields}. Throws an Error with the reason.
+export async function testMeter(meter, fetchImpl = fetch) {
+  const response = await fetchImpl('/api/power-meter/test', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meter),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || `Test failed (HTTP ${response.status})`);
+  return body;
+}
+
 // A change that the user adds to the settings log of `server`.
 export const addChange = (server, change, fetchImpl = fetch) =>
   post('/api/settings-log?server=' + encodeURIComponent(server), change, fetchImpl);

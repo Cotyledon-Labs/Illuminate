@@ -83,6 +83,8 @@ NO_EPOCH = ('unknown', 'None', '')
 
 SETTING_DEFAULTS = {
     'power_sensor': '',
+    # The network meter that `power_sensor` can choose (meters/). Holds its password, so settings.public() leaves that out.
+    'power_meter': None,
     'cents_per_kwh': None,
     'historical_labels': {},
     'token_prices': {},

@@ -14,7 +14,7 @@ import ssl
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import auth, db, query, settings, settings_log, state
+from . import auth, db, meters, query, settings, settings_log, state
 from .hardware import hwmon
 
 log = logging.getLogger(__name__)
@@ -69,7 +69,7 @@ def api_get(route: str, q: dict):
     if route == 'servers':
         return {'servers': list(state.servers.values())}
     if route == 'settings':
-        return {**db.settings(), 'sensors': hwmon.power_sensors()}
+        return {**settings.public(db.settings()), 'sensors': hwmon.power_sensors()}
     reply = query.answer(route, q)
     if reply is None:
         raise HttpError(404)
@@ -85,6 +85,16 @@ def _change_log(c, data) -> None:
         settings_log.edit_change(c, row, *settings.validate_change({k: v for k, v in data.items() if k != 'old'}))
     else:
         settings_log.add_change(c, *settings.validate_change(data))
+
+
+def _try_meter(data) -> dict:
+    """Ask a power meter once with settings that are not saved yet: its reply and the numbers in it."""
+    config = meters.clean(data, db.setting('power_meter'), need_power=False)
+    try:
+        reply = meters.create(config).fetch()
+    except meters.MeterError as e:
+        raise HttpError(502, str(e)) from None
+    return {'reply': reply, 'fields': meters.fields(reply)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -199,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             url = urllib.parse.urlparse(self.path)
-            if url.path not in ('/api/settings', '/api/settings-log'):
+            if url.path not in ('/api/settings', '/api/settings-log', '/api/power-meter/test'):
                 raise HttpError(404)
             origin = self.headers.get('Origin')
             if origin and urllib.parse.urlparse(origin).netloc != self.headers.get('Host'):
@@ -210,6 +220,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_POST_BYTES:
                 raise HttpError(400, 'Missing or oversized body')
             data = json.loads(self.rfile.read(length))
+            if url.path == '/api/power-meter/test':
+                return self._json(_try_meter(data))
             if url.path == '/api/settings':
                 db.save_settings(settings.validate(data, db.settings()))
             else:  # a change that the user types, in one server's settings log

@@ -8,6 +8,7 @@ import threading
 
 from . import auth, config, db, power, sensors, server, servers, state, tls
 from .hardware import gpus
+from .meters import reader as meter_reader
 
 
 def serve(httpd) -> None:
@@ -41,6 +42,7 @@ def main() -> None:  # pragma: no cover - process wiring; each part is tested on
         raise SystemExit(f'cannot serve on {cfg.bind}:{cfg.port}: {e}') from None
     servers.start_all(cfg, entries)
     for target, args in ((power.collect_hardware_forever, ()),
+                         (meter_reader.collect_forever, ()),
                          (sensors.collect_forever, ()),
                          (power.collect_bmc_forever, ()), (gpus.cached, ())):
         threading.Thread(target=target, args=args, daemon=True).start()

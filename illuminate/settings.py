@@ -1,7 +1,7 @@
 """Validation for settings posted from the dashboard."""
 from __future__ import annotations
 
-from . import db
+from . import db, meters
 from .hardware import hwmon
 from .power import valid_estimate_settings
 from .stats import is_number
@@ -63,6 +63,11 @@ def validate_row(data) -> tuple[float, str]:
     return float(data['ts']), data['key']
 
 
+def public(saved: dict) -> dict:
+    """The settings as the page may see them: without the password of the power meter."""
+    return {**saved, 'power_meter': meters.public(saved['power_meter'])}
+
+
 def validate(data, current: dict) -> dict:
     """Returns the values to store. Raises ValueError with a user-facing message."""
     if not isinstance(data, dict) or not data or set(data) - ALLOWED:
@@ -70,8 +75,13 @@ def validate(data, current: dict) -> dict:
     clean = dict(data)
     if 'token_prices' in data and not _valid_prices(data['token_prices']):
         raise ValueError('Each model needs nonnegative input, cached input and output prices')
+    if data.get('power_meter') is not None:
+        clean['power_meter'] = meters.clean(data['power_meter'], current['power_meter'])
     sensor = data.get('power_sensor')
-    if sensor and sum(s['id'] == sensor for s in hwmon.power_sensors()) != 1:
+    if (data.get('power_sensor', current['power_sensor']) == meters.METER_ID
+            and not clean.get('power_meter', current['power_meter'])):
+        raise ValueError('Set up the network power meter first')
+    if sensor and sensor != meters.METER_ID and sum(s['id'] == sensor for s in hwmon.power_sensors()) != 1:
         raise ValueError('Sensor unavailable or ambiguous')
     if 'power_sensor' in data and not isinstance(sensor, str):
         raise ValueError('Invalid sensor')

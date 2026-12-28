@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from .. import VERSION, db, readings, settings_log, state, tiers
+from .. import VERSION, db, meters, readings, settings as user_settings, settings_log, state, tiers
 from ..hardware import gpus, hwmon
 from .compare import compare_setting
 from .params import TABS, BadRequest, parse_filters, parse_request_paging, parse_window
@@ -87,7 +87,7 @@ def analysis(v: View, result: dict) -> list:
 
 
 def settings(v: View, result: dict) -> list:
-    result.update(settings=v.settings, sensors=hwmon.power_sensors())
+    result.update(settings=user_settings.public(v.settings), sensors=hwmon.power_sensors(), meter_kinds=meters.kinds())
     return []
 
 

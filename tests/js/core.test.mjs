@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { display, duration, esc, fmt, humanize, label, metric, rangeLabel, timeText } from '../../illuminate/web/js/format.js';
 import { CONTEXT_STEPS, SPEED_STEPS, SERIES, compact, draw, layout, multiChartCard, nearest, niceScale, segments, steppedTicks, tooltipHtml, valueRange, chartCard } from '../../illuminate/web/js/chart.js';
 import { card, chartGrid, concurrencyCard, concurrencyTable, details, flatten, kvTable, runningRequests, statusText, table, tiles, watts } from '../../illuminate/web/js/ui.js';
-import { ResponseCache, addChange, dashboardQuery, getJSON, prefetchQueries, reloadInterval, saveSettings } from '../../illuminate/web/js/api.js';
+import { ResponseCache, addChange, dashboardQuery, getJSON, prefetchQueries, reloadInterval, saveSettings, testMeter } from '../../illuminate/web/js/api.js';
 import { DEFAULT_FILTERS, activeCount, filtersHtml, mountFilters, readFilters, settingText } from '../../illuminate/web/js/filters.js';
 import { FakeContext, FakeElement, count } from './fakes.mjs';
 
@@ -412,4 +412,13 @@ test('settings filters: choose, list, remove and send', () => {
   assert.equal(q.get('compare'), 'cpu.boost');
   // The comparison belongs to the Analysis tab only, so other tabs keep their cache keys.
   assert.equal(new URLSearchParams(dashboardQuery({ tab: 'Overview', range: { hours: 1 }, compare: 'cpu.boost', filters: DEFAULT_FILTERS })).get('compare'), null);
+});
+
+test('testMeter returns the reply of the meter or throws its error', async () => {
+  let sent;
+  const good = await testMeter({ url: 'a' }, async (url, options) => { sent = [url, options.method, options.body]; return { ok: true, json: async () => ({ reply: 1, fields: [] }) }; });
+  assert.deepEqual(sent, ['/api/power-meter/test', 'POST', '{"url":"a"}']);
+  assert.deepEqual(good, { reply: 1, fields: [] });
+  await assert.rejects(testMeter({}, async () => ({ ok: false, status: 502, json: async () => ({ error: 'Cannot reach the meter' }) })), /Cannot reach/);
+  await assert.rejects(testMeter({}, async () => ({ ok: false, status: 500, json: async () => { throw new Error('x'); } })), /HTTP 500/);
 });
