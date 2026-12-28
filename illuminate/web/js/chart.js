@@ -2,7 +2,7 @@
 // event markers and a hover tooltip. Data come from the server as [ts, mean, min, max] points
 // with null where the line must break.
 
-import { COUNT_KEYS, esc, fmt, metric, timeText } from './format.js';
+import { COUNT_KEYS, EVENT_LABEL, esc, fmt, metric, timeText } from './format.js';
 
 export const COLORS = {
   grid: '#223044', axis: '#8fa1b5', line: '#5aa9ff', band: 'rgba(90,169,255,0.16)', overlay: '#f5b84d',
@@ -13,6 +13,8 @@ export const SERIES = ['#5aa9ff', '#f5b84d', '#3ecf8e', '#e879f9'];
 export const SERIES_MAX = SERIES.length;
 const PAD = { left: 56, right: 16, top: 12, bottom: 26 };
 const OVERLAY_PAD = 40;
+const MARKER_HIT = 6;  // pixels from a marker within which the tooltip names it
+const CHANGES_SHOWN = 4;
 
 // Round axis bounds and a step of 1, 2, 2.5 or 5 x 10^n.
 // [upper limit, step] pairs: the tick step widens once the axis passes each limit.
@@ -123,6 +125,9 @@ function tickText(tick, { max, step }) {
   return max >= 1e6 ? compact(tick) : fmt(tick, Math.max(2, Math.ceil(-Math.log10(step))));
 }
 
+const inRange = (L, e) => e.ts >= L.start && e.ts <= L.end;
+const eventColor = (e) => COLORS[e.kind] || COLORS.restart;
+
 export function draw(ctx, L, events = []) {
   const { plot } = L;
   ctx.clearRect(0, 0, L.width, L.height);
@@ -178,8 +183,8 @@ export function draw(ctx, L, events = []) {
   }
   ctx.setLineDash([4, 4]);
   for (const e of events) {
-    if (e.ts < L.start || e.ts > L.end) continue;
-    ctx.strokeStyle = COLORS[e.kind] || COLORS.restart;
+    if (!inRange(L, e)) continue;
+    ctx.strokeStyle = eventColor(e);
     ctx.beginPath(); ctx.moveTo(L.X(e.ts), plot.top); ctx.lineTo(L.X(e.ts), plot.bottom); ctx.stroke();
   }
   ctx.setLineDash([]);
@@ -192,7 +197,30 @@ export function nearest(runs, ts) {
   return best;
 }
 
-export function tooltipHtml(L, key, ts) {
+// The markers within MARKER_HIT pixels of time `ts`. `events` is every engine start in order,
+// so the one before an upgrade gives the old version.
+function markerRows(L, ts, events) {
+  return events.flatMap((e, i) => {
+    if (!inRange(L, e) || Math.abs(L.X(e.ts) - L.X(ts)) > MARKER_HIT) return [];
+    const from = e.kind === 'upgrade' && events[i - 1];
+    const changes = Object.entries(e.config_changes || {});
+    const rows = [
+      `<span class="sw" style="background:${eventColor(e)}"></span>${esc(EVENT_LABEL[e.kind] || e.kind)} · ${esc(timeText(e.ts))}`,
+      `Version ${from ? esc(from.version) + ' → ' : ''}${esc(e.version)}`,
+      ...changes.slice(0, CHANGES_SHOWN).map(([name, c]) => `${esc(name)}: ${esc(JSON.stringify(c.before))} → ${esc(JSON.stringify(c.after))}`),
+    ];
+    if (changes.length > CHANGES_SHOWN) rows.push(`and ${changes.length - CHANGES_SHOWN} more`);
+    return [rows.join('<br>')];
+  }).join('<br>');
+}
+
+export function tooltipHtml(L, key, ts, events = []) {
+  const readings = readingRows(L, key, ts);
+  const markers = markerRows(L, ts, events);
+  return [readings, markers].filter(Boolean).join('<br>') || null;
+}
+
+function readingRows(L, key, ts) {
   const p = nearest(L.runs, ts);
   if (!p) return null;
   const { unit } = metric(key);
