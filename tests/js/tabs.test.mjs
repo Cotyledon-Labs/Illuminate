@@ -797,6 +797,12 @@ test('the meter test shows the reply, fills the fields and reports a failure', a
   part('type').onchange();
   assert.deepEqual([part('user').value, part('energy_unit').value], ['admin', 'Wh']);
   assert.match(part('energy_path').innerHTML, /selected>aenergy › total</);
+  // Back on the estimate, what was typed for the meter is nothing to save.
+  source.value = '';
+  source.onchange();
+  assert.equal(nodes['#save'].disabled, true);
+  source.value = settings.NETWORK_METER;
+  source.onchange();
   await nodes['#meterTest'].onclick();
   assert.equal(asked[0].type, 'shelly');
   assert.match(nodes['#meterReply'].textContent, /"apower": 5/);

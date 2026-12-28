@@ -174,9 +174,7 @@ class HardwareSampler:
         selected = settings['power_sensor']
         networked = selected == meters.METER_ID
         reading = self.meter.take(now) if networked else None
-        found = [s['watts'] for s in sensors if s['id'] == selected] if selected else []
-        if reading:
-            found = [reading['watts']]
+        found = [reading['watts']] if reading else [s['watts'] for s in sensors if s['id'] == selected]
         modeled = ac
         if selected:
             # A whole-system meter replaces the model: nothing is assumed, and its reading is the wall power.

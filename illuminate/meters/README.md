@@ -18,8 +18,8 @@ For a device with a JSON API:
 2. Add the class to `KINDS` in `__init__.py`. The Settings form then lists it.
 3. Add tests to `tests/test_meters.py` with a fake device. Do not call a real one.
 
-For another connection, such as USB, subclass `Meter` and implement `read()`. The Settings form and `clean()` now assume an address, so they need a change too.
+For another connection, such as USB, subclass `Meter` and implement `read()`. The Settings form, `clean()` and the connection test (`fetch()`, called in `server.py`) assume a device with an address, so they need a change too.
 
 ## Energy check
 
-`EnergyCheck` adds up three amounts over the same seconds: the change of the meter's counter, the energy of its readings and the energy of the modeled estimate. It writes about one row per minute to `meter_checks`. A gap over 30 seconds, a counter that goes down or a change of meter starts a new comparison. It reads and writes no older data.
+`EnergyCheck` adds up three amounts over the same seconds: the change of the meter's counter, the energy of its readings and the energy of the modeled estimate. It keeps one row per minute in `meter_checks`. It adds nothing across a gap over 30 seconds, a counter that goes down or a change of meter. It never changes the stored readings.

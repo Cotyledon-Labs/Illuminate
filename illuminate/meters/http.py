@@ -2,32 +2,26 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import http.client
 import json
 import math
 import os
 import re
-import urllib.error
+import socket
+import threading
 import urllib.parse
-import urllib.request
 
 from .base import Meter, MeterError, Reading
 
 AUTHS = ('none', 'basic', 'digest', 'bearer')
 POWER_UNITS = {'W': 1, 'kW': 1000, 'mW': .001}  # to watts
 ENERGY_UNITS = {'kWh': 1, 'Wh': .001, 'Wmin': 1 / 60000}  # to kWh
-TIMEOUT_S = 3
+TIMEOUT_S = 3  # for a whole request
 MAX_BODY = 65536
 MAX_FIELDS = 300
 HASHES = {'MD5': hashlib.md5, 'SHA-256': hashlib.sha256}
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect could carry the login to another device, so it is an error."""
-
-    def redirect_request(self, *args):
-        return None
 
 
 def number(value) -> float | None:
@@ -112,8 +106,8 @@ class HttpMeter(Meter):
     def __init__(self, config: dict):
         super().__init__(config)
         self.digest = Digest(config['user'], config['secret'])
-        # No proxy: the meter is on the local network.
-        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+        self.address = urllib.parse.urlsplit(config['url'])
+        self.target = self.address.path + ('?' + self.address.query if self.address.query else '')
 
     def _authorization(self) -> str | None:
         auth, secret = self.config['auth'], self.config['secret']
@@ -122,43 +116,63 @@ class HttpMeter(Meter):
         if auth == 'bearer':
             return 'Bearer ' + secret
         if auth == 'digest':
-            parts = urllib.parse.urlsplit(self.config['url'])
-            return self.digest.header('GET', parts.path + ('?' + parts.query if parts.query else ''))
+            return self.digest.header('GET', self.target)
         return None
 
-    def _get(self) -> bytes:
+    def _get(self) -> tuple:
+        """(status, WWW-Authenticate header, body) of one request, within TIMEOUT_S.
+
+        http.client follows no redirect, which could carry the login to another device, and uses no proxy. Its own
+        timeout restarts with each byte, so a timer ends the connection of a device that answers too slowly."""
+        kind = http.client.HTTPSConnection if self.address.scheme == 'https' else http.client.HTTPConnection
+        connection = kind(self.address.hostname, self.address.port, timeout=TIMEOUT_S)
+        late = threading.Event()
+        held: list = []
+
+        def cut():
+            late.set()
+            for sock in held or [connection.sock]:
+                if sock is not None:
+                    with contextlib.suppress(OSError):
+                        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+        timer = threading.Timer(TIMEOUT_S, cut)
+        timer.daemon = True
+        timer.start()
         headers = {'Accept': 'application/json'}
         if authorization := self._authorization():
             headers['Authorization'] = authorization
-        with self.opener.open(urllib.request.Request(self.config['url'], headers=headers), timeout=TIMEOUT_S) as reply:
-            body = reply.read(MAX_BODY + 1)
-        if len(body) > MAX_BODY:
-            raise MeterError(f'The reply of the meter is larger than {MAX_BODY // 1024} kB')
-        return body
+        try:
+            connection.connect()
+            held.append(connection.sock)  # the reply takes the socket from the connection
+            connection.request('GET', self.target, headers=headers)
+            with connection.getresponse() as reply:
+                result = reply.status, reply.headers.get('WWW-Authenticate', ''), reply.read(MAX_BODY + 1)
+        except (OSError, http.client.HTTPException) as e:
+            reason = f'no full reply in {TIMEOUT_S} s' if late.is_set() else e or type(e).__name__
+            raise MeterError(f'Cannot reach the meter: {reason}') from None
+        finally:
+            timer.cancel()
+            connection.close()
+        if late.is_set():  # a reply without a length looks complete when it is cut
+            raise MeterError(f'Cannot reach the meter: no full reply in {TIMEOUT_S} s')
+        return result
 
     def fetch(self):
         """The decoded reply of the meter."""
+        status, challenge, body = self._get()
+        # The first digest request gets the challenge. A later one can find that its challenge expired.
+        if status == 401 and self.config['auth'] == 'digest' and self.digest.accept(challenge):
+            status, challenge, body = self._get()
+        if status in (401, 403):
+            raise MeterError(f'The meter refused the login (HTTP {status})', refused=True)
+        if 300 <= status < 400:
+            raise MeterError('The meter sent a redirect. Enter the final address.')
+        if status != 200:
+            raise MeterError(f'The meter answered with HTTP {status}')
+        if len(body) > MAX_BODY:
+            raise MeterError(f'The reply of the meter is larger than {MAX_BODY // 1024} kB')
         try:
-            try:
-                body = self._get()
-            except urllib.error.HTTPError as e:
-                # The first digest request gets the challenge. A later one can find that its challenge expired.
-                e.close()
-                if e.code != 401 or self.config['auth'] != 'digest' or not self.digest.accept(e.headers.get('WWW-Authenticate', '')):
-                    raise
-                body = self._get()
             return json.loads(body)
-        except urllib.error.HTTPError as e:
-            e.close()
-            if e.code in (401, 403):
-                raise MeterError(f'The meter refused the login (HTTP {e.code})', refused=True) from None
-            if 300 <= e.code < 400:
-                raise MeterError('The meter sent a redirect. Enter the final address.') from None
-            raise MeterError(f'The meter answered with HTTP {e.code}') from None
-        except urllib.error.URLError as e:
-            raise MeterError(f'Cannot reach the meter: {e.reason}') from None
-        except (OSError, http.client.HTTPException) as e:
-            raise MeterError(f'Cannot reach the meter: {e or type(e).__name__}') from None
         except (ValueError, RecursionError):
             raise MeterError('The reply of the meter is not JSON') from None
 

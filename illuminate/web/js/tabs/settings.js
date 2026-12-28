@@ -59,7 +59,8 @@ function meterForm(d) {
     ${field('Power unit', choice('power_unit', POWER_UNITS))}
     ${field('Total energy field', `<select ${part('energy_path')}>${pathOptions([], m.energy_path, 'None: no energy check')}</select>`)}
     ${field('Energy unit', choice('energy_unit', ENERGY_UNITS))}
-  </div></div>`;
+  </div>
+  <h3>Estimate to compare with</h3></div>`;
 }
 
 // The meter settings in the form. An untouched password is left out: the server keeps the one it has.
@@ -86,13 +87,13 @@ export function powerForm(d) {
     ${field('Wall power source', `<select data-field="power_sensor">${sources}</select>`)}
     ${field('Electricity price (cents/kWh)', input('cents_per_kwh', s.cents_per_kwh, `${numeric} step=0.01`))}
   </div>
+  ${meterForm(d)}
   <div class="form-grid" id="modeled"${s.power_sensor && s.power_sensor !== NETWORK_METER ? ' hidden' : ''}>
     ${field('Motherboard allowance (W)', input('estimate_board_w', s.estimate_board_w, `${numeric} max=1000 step=1`))}
     ${field('Other components baseline (W)', input('estimate_other_w', s.estimate_other_w, `${numeric} max=1000 step=0.1`))}
     ${field('PSU efficiency', `<select data-field="estimate_efficiency_mode">${option('rm1000x_115v', 'Corsair RM1000x curve, 115 V', s.estimate_efficiency_mode === 'rm1000x_115v')}${option('fixed', 'Fixed percentage', s.estimate_efficiency_mode === 'fixed')}${option('none', 'No wall estimate', s.estimate_efficiency_mode === 'none')}</select>`)}
     ${field('Fixed efficiency (%)', input('estimate_efficiency_pct', s.estimate_efficiency_pct, 'type=number data-number min=1 max=100 step=0.1'))}
   </div>
-  ${meterForm(d)}
   ${details('How wall power works', `<p>Pick a meter only if it measures the whole system, for example a smart PSU or a smart plug. Its reading is then the wall power, and "everything else" is that reading less the measured CPU and GPU power.</p><p>Illuminate asks a network meter every second. If you pick a total energy field, the Overview compares that counter with the readings and with the estimate, from the day you add the meter. Older history does not change. Illuminate stores the password or token without encryption in its database and never sends it to this page.</p><p>The estimate adds measured CPU package power (RAPL, all sockets) and measured GPU board power (AMD and Intel cards through hwmon, NVIDIA cards through nvidia-smi) to modeled values for everything else. The motherboard allowance is fixed and includes a small BMC load. RAM follows memory occupancy, NVMe follows disk busy time, ixgbe/i40e network ports follow traffic, and motherboard fans follow PWM duty. Missing inputs use idle values that add up to 12.5 W; the baseline setting shifts the total by its difference from 12.5 W.</p><p>The PSU curve interpolates <a href="https://www.cybenetics.com/evaluations/psus/2396/cert/" target="_blank" rel="noopener">Cybenetics measurements</a> of the RM1000x ATX 3.1 at 115 V, from 20 to 999 W DC. Outside that range there is no wall estimate. The estimate needs the CPU reading. It adds every AMD, Intel or NVIDIA GPU on the PCI bus that reports power, and the Overview names each card that does not. Intel integrated graphics are not counted because the CPU package power includes them. Changes apply to new samples only.</p>`, 'power-help')}`);
 }
 
@@ -126,7 +127,6 @@ export function render(d) {
 export function collect(changed, fields, d) {
   const body = {};
   const valueOf = (name) => fields.find((f) => f.dataset.field === name).value.trim();
-  const networked = fields.some((f) => f.dataset.field === 'power_sensor' && f.value === NETWORK_METER);
   for (const control of changed) {
     const { field: name, limit } = control.dataset;
     if (name === 'chart_limits') {
@@ -140,13 +140,13 @@ export function collect(changed, fields, d) {
       if (!epoch) return { error: 'Select an engine start first.' };
       if (!version) return { error: 'Type a version first.' };
       body.historical_labels = { ...d.settings.historical_labels, [epoch]: version };
-    } else if (name === 'power_meter') {
-      if (networked) body.power_meter = meterOf(fields); // a form that is hidden again can be half filled in
-    } else {
+    } else if (name !== 'power_meter') {
       body[name] = control.dataset.number !== undefined ? number(control.value) : control.value;
     }
   }
-  if (body.power_sensor === NETWORK_METER) body.power_meter = meterOf(fields);
+  // The meter goes as a whole, and only while it is the source: a form that is hidden again can be half filled in.
+  const networked = fields.some((f) => f.dataset.field === 'power_sensor' && f.value === NETWORK_METER);
+  if (networked && changed.some((f) => ['power_sensor', 'power_meter'].includes(f.dataset.field))) body.power_meter = meterOf(fields);
   return body;
 }
 
@@ -203,7 +203,7 @@ export function mount(root, d, ctx) {
     if (source && modeled) modeled.hidden = source.value !== '' && source.value !== NETWORK_METER;
     const meter = root.querySelector('#meter');
     if (source && meter) meter.hidden = source.value !== NETWORK_METER;
-    button.disabled = !changed().length;
+    button.disabled = !Object.keys(collect(changed(), fields, d)).length;
     report('', true);
   };
   for (const f of fields) f.oninput = f.onchange = update;

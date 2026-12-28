@@ -2,7 +2,9 @@
 import hashlib
 import json
 import re
+import socket
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
@@ -133,8 +135,31 @@ class HttpTests(DeviceTest):
         gone.shutdown()
         gone.server_close()
         self.assertIn('Cannot reach', str(self.error(self.meter(gone))))
-        with patch.object(http.HttpMeter, '_get', side_effect=http.http.client.BadStatusLine('x')):
-            self.assertIn('Cannot reach', str(self.error(self.meter(gone))))
+        secure = self.device()  # speaks no TLS
+        self.assertIn('Cannot reach', str(self.error(self.meter(secure, url='https://' + secure.address))))
+
+    def test_a_slow_reply_ends_at_the_deadline(self):
+        """The socket timeout restarts with each byte, so a device that drips could hold the loop for hours."""
+        def drip(listener, head):
+            while True:
+                try:
+                    client = listener.accept()[0]
+                    client.sendall(head)
+                    while True:
+                        client.sendall(b' ')
+                        time.sleep(.02)
+                except OSError:
+                    if listener.fileno() < 0:
+                        return
+        for head in (b'HTTP/1.1 200 OK\r\nX: ', b'HTTP/1.1 200 OK\r\nContent-Length: 60000\r\n\r\n', b'HTTP/1.0 200 OK\r\n\r\n{}'):
+            listener = socket.create_server(('127.0.0.1', 0))
+            self.addCleanup(listener.close)
+            threading.Thread(target=drip, args=(listener, head), daemon=True).start()
+            meter = meters.create(meters.clean({**CleanTests.BASE, 'url': f'127.0.0.1:{listener.getsockname()[1]}'}, None))
+            started = time.monotonic()
+            with patch.object(http, 'TIMEOUT_S', .3):
+                self.assertIn('no full reply', str(self.error(meter)))
+            self.assertLess(time.monotonic() - started, 2)
 
     def test_a_redirect_never_carries_the_login_away(self):
         other = self.device()
@@ -169,7 +194,7 @@ class CleanTests(unittest.TestCase):
     def test_bad_values(self):
         for bad in ({'type': 'x'}, {'type': []}, {'extra': 1}, {'url': 5}, {'auth': 'magic'}, {'power_unit': 'hp'}, {'energy_unit': 'J'},
                     {'power_path': []}, {'power_path': 'apower'}, {'power_path': [-1]}, {'energy_path': [True]},
-                    {'auth': 'bearer', 'secret': 'a\r\nb'}):
+                    {'auth': 'bearer', 'secret': 'a\r\nb'}, {'auth': 'digest', 'user': 'é'}):
             with self.assertRaises(ValueError, msg=bad):
                 meters.clean({**self.BASE, **bad}, None)
         with self.assertRaises(ValueError):
@@ -180,7 +205,7 @@ class CleanTests(unittest.TestCase):
         self.assertEqual(stored['user'], 'admin')  # a Shelly has no other
         again = meters.clean({**self.BASE, 'auth': 'digest', 'power_path': ['x']}, stored)
         self.assertEqual(again['secret'], 'pw')
-        for change in ({'url': '10.0.0.6'}, {'user': 'other'}, {'url': 'https://10.0.0.5'}):
+        for change in ({'url': '10.0.0.6'}, {'user': 'other'}, {'url': 'https://10.0.0.5'}, {'auth': 'basic'}):
             with self.assertRaisesRegex(ValueError, 'again'):
                 meters.clean({**self.BASE, 'auth': 'digest', **change}, stored)
         self.assertEqual(meters.clean(self.BASE, stored)['secret'], '')
@@ -231,7 +256,7 @@ class ReaderTests(DbTest):
 
     def test_the_hardware_loop_gets_the_mean_since_its_last_look(self):
         r = self.reader(Reading(100, 1.0), Reading(200, 1.1), Reading(400, 1.2))
-        self.assertEqual(r.tick(chosen(), lambda: 101), 1)
+        r.tick(chosen(), lambda: 101)
         r.tick(chosen(), lambda: 102)
         got = r.take(103)
         self.assertEqual((got['ts'], got['watts'], got['kwh']), (102, 150, 1.1))
@@ -239,11 +264,24 @@ class ReaderTests(DbTest):
         r.tick(chosen(), lambda: 105)
         self.assertIsNone(r.take(120))  # older than STALE_S
 
-    def test_errors_slow_the_loop_down(self):
-        r = self.reader(MeterError('gone'), MeterError('refused', refused=True))
-        self.assertEqual(r.tick(chosen()), reader.RETRY_S)
-        self.assertEqual(state.status['meter_error'], 'gone')
-        self.assertEqual(r.tick(chosen()), reader.REFUSED_RETRY_S)
+    def test_errors_slow_the_loop_down_until_the_settings_change(self):
+        r = self.reader(MeterError('gone'), MeterError('refused', refused=True), Reading(5, None))
+        now = 100
+        def left():
+            return len(r.meter.results)
+        r.tick(chosen(), lambda: now)
+        self.assertEqual((left(), state.status['meter_error']), (2, 'gone'))
+        now += reader.RETRY_S - 1
+        r.tick(chosen(), lambda: now)
+        self.assertEqual(left(), 2)
+        now += 1
+        r.tick(chosen(), lambda: now)
+        self.assertEqual((left(), state.status['meter_error']), (1, 'refused'))
+        now += reader.REFUSED_RETRY_S - 1
+        r.tick(chosen(), lambda: now)
+        self.assertEqual(left(), 1)
+        r.tick(chosen(secret='corrected'), lambda: now)  # a new password is tried at once
+        self.assertEqual(left(), 2)
 
     def test_another_source_or_meter_drops_the_old_readings(self):
         r = self.reader(Reading(1, None))
@@ -263,7 +301,7 @@ class ReaderTests(DbTest):
                 reader.collect_forever(r)
             if status:
                 self.assertIn(status, state.status['meter_error'])
-        with patch.object(reader.READER, 'tick', return_value=1), patch.object(reader.time, 'sleep', side_effect=Stop) as sleep, \
+        with patch.object(reader.READER, 'tick'), patch.object(reader.time, 'sleep', side_effect=Stop) as sleep, \
                 self.assertRaises(Stop):
             reader.collect_forever()
         self.assertLessEqual(sleep.call_args[0][0], 1)
@@ -271,16 +309,15 @@ class ReaderTests(DbTest):
 
 class EnergyCheckTests(DbTest):
     def run_check(self, *ticks):
-        """Ticks are (time, watts, counter kWh, estimate[, meter]). Returns the stored rows, with the last one flushed."""
+        """Ticks are (time, watts, counter kWh, estimate[, meter]). Returns the stored rows."""
         check = reader.EnergyCheck()
         with db.connect() as c:
             for ts, watts, kwh, estimate, *meter in ticks:
                 check.add(c, ts and {'ts': ts, 'watts': watts, 'kwh': kwh, 'meter': meter[0] if meter else 'a'}, estimate)
-            check.flush(c)
         return self.sql('SELECT * FROM meter_checks ORDER BY ts')
 
     def test_counter_readings_and_estimate_cover_the_same_time(self):
-        rows = self.run_check(*((600 + 5 * i, 360, 5 + i * .0005, 288) for i in range(25)))
+        rows = self.run_check(*((603 + 5 * i, 360, 5 + i * .0005, 288) for i in range(25)))
         self.assertEqual([r[0] for r in rows], [600, 660])
         self.assertEqual(sum(r[1] for r in rows), 120)
         for column, kwh in ((2, .012), (3, .012), (4, .0096)):
@@ -328,7 +365,7 @@ class SamplerTests(DbTest):
             self.assertEqual(state.status['power_error'], 'Cannot reach the meter')
         self.assertEqual(self.sql('SELECT watts FROM power_readings WHERE sensor=?', meters.METER_ID), [(150,)] * 3)
         ts, seconds, counter, measured, estimated = self.sql('SELECT * FROM meter_checks')[0]
-        self.assertEqual((ts, seconds), (100, 10))
+        self.assertEqual((ts, seconds), (60, 10))
         self.assertAlmostEqual(counter, .002)
         self.assertAlmostEqual(measured, 150 * 10 / 3600000)
         self.assertAlmostEqual(estimated, (50 + 20 + 12.5) * 10 / 3600000)

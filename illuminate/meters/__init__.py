@@ -51,14 +51,14 @@ def _path(value) -> list:
 
 def _same_device(a: dict, b: dict) -> bool:
     first, second = urllib.parse.urlsplit(a['url']), urllib.parse.urlsplit(b['url'])
-    return (first.scheme, first.netloc, a['user']) == (second.scheme, second.netloc, b['user'])
+    return (first.scheme, first.netloc, a['user'], a['auth']) == (second.scheme, second.netloc, b['user'], b['auth'])
 
 
 def clean(data, stored: dict | None, need_power: bool = True) -> dict:
     """The meter settings to store or to try. Raises ValueError with a user-facing message.
 
-    Without `secret`, the stored one is used, but only for the same address and user: a saved password never goes to
-    another device. `need_power` is False for a test, which comes before the choice of the fields."""
+    Without `secret`, the stored one is used, but only for the same address, user and login type: a saved password never
+    goes to another device, or in a form that is easier to read. `need_power` is False for a test, which comes before the choice of the fields."""
     if not isinstance(data, dict) or set(data) - {*_TEXTS, *_PATHS}:
         raise ValueError('Invalid power meter settings')
     if not isinstance(data.get('type'), str) or data['type'] not in KINDS:
@@ -81,8 +81,10 @@ def clean(data, stored: dict | None, need_power: bool = True) -> dict:
         config['user'] = config['user'] or kind.defaults.get('user', '')
     if config['auth'] != 'none' and 'secret' not in data and stored and stored.get('secret'):
         if not _same_device(config, stored):
-            raise ValueError('Enter the password or token of the meter again: its address or user changed')
+            raise ValueError('Enter the password or token of the meter again: its address, user or login type changed')
         config['secret'] = stored['secret']
+    if config['auth'] == 'digest' and not (config['user'].isascii() and config['user'].isprintable()):
+        raise ValueError('The user name of the meter must not hold special characters')
     if config['auth'] == 'bearer' and re.search(r'[^\x21-\x7e]', config['secret']):
         raise ValueError('The token must not hold spaces or special characters')
     return config
