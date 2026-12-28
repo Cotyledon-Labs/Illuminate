@@ -44,14 +44,16 @@ h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 18px 0 8px;
 .logo { width: 12px; height: 12px; border-radius: 3px; background: linear-gradient(135deg, var(--accent), var(--green)); align-self: center; }
 .bar-nav { min-width: 0; }
 /* The free space after the tabs. A fixed minimum height: hiding a control must not change the height of the bar. */
-.bar-end { flex: 1 1 0; min-width: 0; min-height: 36px; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-#servers { display: flex; min-width: 0; }
+/* The source order is that of the two-row layout (brand and controls, then tabs). In one line the tabs come second. */
+.bar-end { order: 1; flex: 1 1 0; min-width: 0; min-height: 36px; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+#servers { display: flex; flex: 0 1000 auto; min-width: 112px; }  /* the menu gives way before the range does */
 #servers:empty { display: none; }
 /* The status takes only the space that is left, so a longer text moves nothing. With little space the dot stays
-   and the text is hidden from view; screen readers and the tooltip still have it. */
+   and the text is hidden from view; screen readers and the tooltip still have it. An error is never hidden. */
 .status { position: relative; flex: 1 1 0; min-width: 16px; max-width: 340px; height: 20px; padding: 0 4px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; color: var(--muted); font-size: 13px; container-type: inline-size; }
 .status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 150px) { .status-text { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
+.status:has(.dot.bad) { flex: 1 100 160px; min-width: 110px; }  /* shrinks before the range does */
+@container (max-width: 150px) { .dot:not(.bad) + .status-text { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
 .dot.ok { background: var(--green); box-shadow: 0 0 0 3px rgba(62, 207, 142, .15); }
 .dot.bad { background: var(--red); box-shadow: 0 0 0 3px rgba(240, 106, 106, .15); }
@@ -80,7 +82,8 @@ button.ghost { background: var(--panel); }
 /* Not enough room for one line: the tabs get their own line. */
 @media (max-width: 1239px) {
   .topbar { flex-wrap: wrap; row-gap: 8px; padding-left: 12px; padding-right: 12px; }
-  .bar-nav { order: 1; flex-basis: 100%; }
+  .bar-end { order: 0; }
+  .bar-nav { flex-basis: 100%; }
 }
 /* A phone: three rows of fixed places (brand and status; range, filters and server; tabs). */
 @media (max-width: 600px) {
@@ -94,8 +97,9 @@ button.ghost { background: var(--panel); }
   .bar-nav { grid-area: 3 / 1 / 4 / -1; }
 }
 /* The words that only name a control give way first; screen readers still read them. */
-@media (min-width: 1240px) and (max-width: 1399px), (max-width: 600px) {
+@media (min-width: 1240px) and (max-width: 1399px), (max-width: 900px) {
   .bar-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #servers { min-width: 60px; }  /* without the word "Server" */
 }
 
 /* Layout */
@@ -108,7 +112,9 @@ main, .filters { max-width: 1500px; margin: 14px auto; padding: 0 24px 40px; }
 #filterToggle .chevron { width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 #filterToggle.open { border-color: #33465f; background: var(--panel-2); }
 #filterToggle.open .chevron { transform: translateY(2px) rotate(-135deg); }
-#ranges { display: inline-flex; align-items: center; gap: .35em; min-width: 4.5em; height: 36px; border-radius: 8px; white-space: nowrap; }
+/* Only a long (custom) range may be cut: any shrink at all would turn "1h" into "1…". */
+#ranges:not(.long) { flex: none; }
+#ranges { display: inline-flex; align-items: center; justify-content: center; gap: .35em; min-width: 6em; height: 36px; border-radius: 8px; white-space: nowrap; }
 #rangeLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #rangeLabel, #presets button[aria-pressed=true] { color: var(--accent); }
 #rangeDialog { width: fit-content; max-width: 95vw; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; }

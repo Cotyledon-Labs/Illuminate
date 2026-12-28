@@ -21,7 +21,8 @@ test('index.html holds the tabs and exact rolling presets, with a local custom r
 
 test('one top bar holds the brand, tabs, time range, filters, server menu and status', () => {
   const header = page.match(/<header class="topbar">[\s\S]*?<\/header>/)[0];
-  const at = ['class="brand"', 'id="tabs"', 'id="ranges"', 'id="filterToggle"', 'id="servers"', 'id="status"'].map((part) => header.indexOf(part));
+  // Source order is the order of the two-row layout, so keyboard focus goes from the upper row to the tabs.
+  const at = ['class="brand"', 'id="ranges"', 'id="filterToggle"', 'id="servers"', 'id="status"', 'id="tabs"'].map((part) => header.indexOf(part));
   assert.ok(at.every((i) => i >= 0), String(at));
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
   // The panel that Filters opens stays below the bar, and there is no second row of controls.

@@ -80,6 +80,7 @@ function renderNav() {
   update($('tabs'), currentTabs().map((t) => `<button role="tab" class="${t === state.tab ? 'on' : ''}" data-tab="${t}">${t}</button>`).join(''));
   $('rangeLabel').textContent = label;
   setAttribute($('ranges'), 'title', `Time range: ${label}`);
+  $('ranges').classList.toggle('long', label.length > 'All time'.length);
   const n = activeCount(state.filters);
   const toggle = $('filterToggle');
   update(toggle, `${n ? `Filters (${n})` : 'Filters'}<span class="chevron" aria-hidden="true"></span>`);
@@ -193,6 +194,9 @@ function patchLive() {
 function showError(error) {
   const message = String(error.message || error);
   setStatus(false, message, message);
+  // Before the first data the page is empty, and a touch screen cannot show the tooltip of a cut-off status.
+  const loading = $('main').querySelector('.loading');
+  if (loading) loading.textContent = `Could not load: ${message}`;
 }
 
 function show(data) {
@@ -340,7 +344,16 @@ async function init() {
   });
   $('filterToggle').onclick = () => { state.showFilters = !state.showFilters; renderNav(); if (state.data) renderFilters(); };
   let resizeTimer;
-  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { revealTab(); if (state.data) mountCharts($('main')); }, 150); });
+  let width = window.innerWidth;
+  const resized = () => {
+    // A phone changes only the height when its URL bar comes or goes; the strip must stay where the user left it.
+    if (window.innerWidth !== width) {
+      width = window.innerWidth;
+      revealTab();
+    }
+    if (state.data) mountCharts($('main'));
+  };
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(resized, 150); });
   load();
   streams = whileVisible(document, openStreams);
 }
