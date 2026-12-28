@@ -84,9 +84,10 @@ main, .filters { max-width: 1500px; margin: 14px auto; padding: 0 24px 40px; }
 #filterToggle.open .chevron { transform: translateY(2px) rotate(-135deg); }
 #ranges { min-height: 40px; border-radius: 8px; }
 #rangeLabel, #presets button[aria-pressed=true] { color: var(--accent); }
-#rangeDialog { width: min(600px, 95vw); background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; }
+#rangeDialog { width: fit-content; max-width: 95vw; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; }
 #rangeDialog::backdrop { background: rgb(0 0 0 / 55%); }
-#rangeForm { margin-top: 18px; }
+/* The preset row sets the dialog width; the form fills it. */
+#rangeForm { width: 0; min-width: 100%; margin-top: 18px; }
 #rangeDialog .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
 .grid > .card { margin: 0; }
