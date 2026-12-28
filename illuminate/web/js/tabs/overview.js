@@ -64,6 +64,16 @@ function breakdown(r) {
   return `<div class="stack">${bar}</div><ul class="legend-list">${legend}</ul>`;
 }
 
+// The energy counter of a network meter beside what the readings and the estimate add up to over the same time.
+export function meterCheck(check) {
+  if (!check) return '';
+  const kwh = (v) => `${fmt(v, 3)} kWh`;
+  // Under 10 Wh the counter's own steps would show as an error.
+  const off = (v, counter) => (counter >= .01 ? ` (${v >= counter ? '+' : '−'}${fmt(100 * Math.abs(v / counter - 1), 1)}%)` : '');
+  const estimate = check.estimated_kwh == null ? '' : `<span>Estimate <b>${esc(kwh(check.estimated_kwh))}</b>${esc(off(check.estimated_kwh, check.estimate_counter_kwh))}</span>`;
+  return `<div class="power-meta" id="meter-check" title="Same time for all: ${esc(duration(check.seconds))} since ${esc(timeText(check.since))}"><span>Meter counter <b>${esc(kwh(check.counter_kwh))}</b></span><span>Readings <b>${esc(kwh(check.measured_kwh))}</b>${esc(off(check.measured_kwh, check.counter_kwh))}</span>${estimate}</div>`;
+}
+
 export function powerCard(d) {
   const e = d.estimate || {};
   const r = e.latest;
@@ -82,8 +92,9 @@ export function powerCard(d) {
   </div>
   ${issues.length ? `<ul class="issues">${issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
   ${breakdown(r)}
+  ${meterCheck(e.check)}
   ${metered
-    ? details('How this is measured', '<p>The selected power meter gives the wall power. CPU and GPU power are sensor readings. Everything else is the meter reading less those two. Energy and cost cover the selected range and all stored history. Both costs use the current electricity price.</p>', 'power-help')
+    ? details('How this is measured', '<p>The selected power meter gives the wall power. A network meter with an energy counter adds a check: the counter, the readings and the estimate over the same time, from the day you added the meter. CPU and GPU power are sensor readings. Everything else is the meter reading less those two. Energy and cost cover the selected range and all stored history. Both costs use the current electricity price.</p>', 'power-help')
     : details('How this is estimated', `<p>CPU and GPU power are sensor readings. The motherboard is a fixed allowance. RAM, NVMe, network and fan power are modeled from activity: ${esc(model)}. PSU losses come from the configured efficiency curve. Energy and cost cover the selected range and all stored history. Both costs use the current electricity price.</p>`, 'power-help')}`;
   return card('System power', body, { id: 'power' });
 }

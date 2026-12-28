@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS estimate_gpus(ts REAL, position INTEGER, source INTEG
 CREATE TABLE IF NOT EXISTS components(ts REAL PRIMARY KEY, meter INTEGER, board REAL,
     {', '.join(f'{p} REAL' for p in PARTS)}, {', '.join(f'{p}_activity REAL' for p in PARTS)},
     adjustment_w REAL, issues TEXT);
+-- One row per minute: a network meter's own energy counter against its readings and the estimate; see meters/reader.py.
+CREATE TABLE IF NOT EXISTS meter_checks(ts REAL PRIMARY KEY, seconds REAL, counter_kwh REAL, measured_kwh REAL,
+    estimated_kwh REAL);
 CREATE TABLE IF NOT EXISTS bmc_sensors(n INTEGER PRIMARY KEY, name TEXT UNIQUE, unit TEXT);
 CREATE TABLE IF NOT EXISTS bmc(ts REAL PRIMARY KEY);
 '''

@@ -243,6 +243,20 @@ class ServerTests(DbTest):
                      {'request_plot_max': 20000}):
             self.assertEqual(self.post(good)[0], 200, good)
 
+    def test_a_power_meter_can_be_tried_before_it_is_saved(self):
+        meter = {'type': 'shelly', 'url': '10.0.0.5', 'auth': 'digest', 'secret': 'hunter2'}
+        path = '/api/power-meter/test'
+        with patch('illuminate.meters.HttpMeter.fetch', return_value={'apower': 5, 'output': True}):
+            self.assertEqual(self.post(meter, path=path),
+                             (200, {'reply': {'apower': 5, 'output': True}, 'fields': [{'path': ['apower'], 'value': 5}]}))
+        with patch('illuminate.meters.HttpMeter.fetch', side_effect=server.meters.MeterError('Cannot reach the meter')):
+            self.assertEqual(self.post(meter, path=path), (502, {'error': 'Cannot reach the meter'}))
+        self.assertEqual(self.post({**meter, 'type': 'x'}, path=path)[0], 400)
+        self.assertEqual(self.post(meter, {'Origin': 'http://evil.invalid'}, path=path)[0], 403)
+        self.assertIsNone(db.setting('power_meter'))
+        self.assertEqual(self.post({'power_sensor': 'meter:network', 'power_meter': {**meter, 'power_path': ['apower']}})[0], 200)
+        self.assertNotIn(b'hunter2', self.get('/api/settings')[2] + self.get('/api/dashboard?tab=Settings')[2])
+
     def test_settings_database_error_returns_json_500(self):
         locked = server.sqlite3.OperationalError('database is locked')
         with patch.object(server.db, 'save_settings', side_effect=locked), self.assertLogs(server.log):

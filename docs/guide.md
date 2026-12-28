@@ -31,6 +31,7 @@ It has no dependencies beyond Python 3.9 or later (standard library only) and a 
 - Power, temperature, clocks, voltage, fan, load and VRAM for each AMD, Intel and NVIDIA GPU.
 - Board sensors from the BMC through `ipmitool`.
 - An estimate of wall power, with energy totals and cost. You set the electricity price.
+- Measured wall power from a smart plug or another meter on your network, in place of the estimate. See [Power meter on the network](#power-meter-on-the-network).
 
 **Settings log**
 
@@ -303,6 +304,24 @@ It also writes `compose.override.yaml` (the host's hardware) to the data folder,
 
 The Settings tab holds the rest: the wall power source, power estimate inputs, electricity price, chart ranges and version labels. One Save button at the bottom right saves only the fields that you changed. The wall power source is the estimate, or a sensor that measures the whole system. With a sensor, "Everything else" is its reading less the CPU and GPU power.
 
+### Power meter on the network
+
+A smart plug that feeds the whole computer can give the wall power. Illuminate asks it every second. You need the plug's address on your network, and its password if you set one.
+
+1. Open the **Settings** tab. Under **System power**, set **Wall power source** to **Meter on the network (smart plug)**.
+2. Select the kind of meter. For a Shelly plug of generation 2 or later (Gen4 too), enter only its IP address. For another meter, enter the full URL that returns its readings as JSON.
+3. Select the login. A Shelly plug with a password uses **User and password (digest)** with the user `admin`.
+4. Select **Test connection**. The page shows the reply of the meter and lists each number in it.
+5. Select the field and the unit of the current power. For a Shelly plug these are already `apower` and W.
+6. Optional: select the field and the unit of the total energy. For a Shelly plug these are already `aenergy › total` and Wh.
+7. Select **Save**.
+
+From then on the meter's reading is the wall power. If the meter does not answer, the wall power is empty for that time. Illuminate does not fill the gap with the estimate.
+
+With a total energy field, the System power card shows three figures for the selected range: the meter's own counter, the sum of its readings, and the estimate. All three cover the same seconds, so you can see how far the estimate is off. The comparison starts when you add the meter. It never changes older history. It skips the time when Illuminate or the meter was off, and it starts again when the counter resets.
+
+Illuminate stores the password or token without encryption in `history.db`. It never sends it to the page, and it does not reuse it for another address. Anyone who can open the dashboard can make Illuminate request a URL with **Test connection** and read a JSON reply. Set a [login](#login) if you do not trust everyone on the network.
+
 ### Settings log by server type
 
 The GPU and CPU settings come from the host, so every server has them. Illuminate finds the process of a server by its command line. If you run several servers of one type, it takes the one whose `--port` matches the `url`. The rest comes from the server's process and files:
@@ -376,7 +395,7 @@ python3 -m coverage json -o coverage.json && python3 scripts/coverage_gate.py co
 npm run coverage
 ```
 
-[internals.md](internals.md) explains the storage tiers, the engine poll and the dashboard code. [illuminate/adapters/README.md](../illuminate/adapters/README.md) explains how to add a server type.
+[internals.md](internals.md) explains the storage tiers, the engine poll and the dashboard code. [illuminate/adapters/README.md](../illuminate/adapters/README.md) explains how to add a server type. [illuminate/meters/README.md](../illuminate/meters/README.md) explains how to add a kind of power meter.
 
 ## Known limits
 
@@ -384,5 +403,6 @@ npm run coverage
 - Illuminate is built to run on the same host as its servers. A server on another machine gives only the readings that come over HTTP.
 - What a tab shows depends on what the server reports. For example, llama.cpp needs `--metrics` for rates and queue depth, and only Radiance and Basalt report KV cache use. Ollama reports only its models and the memory each holds, so most of its tabs stay hidden.
 - Rates for the servers other than Radiance are averages between two polls (0.5 seconds by default). A finished request that Illuminate sees from a slot has a time to first token only if a poll caught the first token. Its speed counts only the tokens after that poll, and a request seen once has no speed.
-- The wall power estimate models the motherboard, RAM, NVMe, network and fans. Illuminate measures only CPU and GPU power.
+- The wall power estimate models the motherboard, RAM, NVMe, network and fans. Without a power meter, Illuminate measures only CPU and GPU power.
+- Support for Shelly plugs follows Shelly's API documentation. It is not tested on a real plug yet.
 - With several Radiance models, the tiles use the primary model only. Wall power and CPU power are host totals.

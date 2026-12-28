@@ -10,9 +10,10 @@ import sqlite3
 import subprocess
 import time
 
-from . import db, readings, state, tiers
+from . import db, meters, readings, state, tiers
 from .hardware import activity as activity_mod
 from .hardware import bmc, gpupower, gpus as gpus_mod, hwmon, powercap
+from .meters import reader as meter_reader
 from .stats import is_number
 
 log = logging.getLogger(__name__)
@@ -134,10 +135,12 @@ def meter_rest(meter, cpu, gpus):
 class HardwareSampler:
     """One 5-second hardware tick: CPU, GPUs, component activity, estimate, selected sensor."""
 
-    def __init__(self, sys_root: str = '/sys'):
+    def __init__(self, sys_root: str = '/sys', meter: meter_reader.Reader | None = None):
         self.sys_root = sys_root
         self.tracker = powercap.Tracker()
         self.counters: dict = {}
+        self.meter = meter or meter_reader.READER
+        self.check = meter_reader.EnergyCheck()
         self.gpu_power = gpupower.GpuPower(sys_root)
 
     def sample(self, now: float, settings: dict) -> dict:
@@ -169,10 +172,13 @@ class HardwareSampler:
                                 + silent_cards(cards, gpus) + gpu_errors)
 
         selected = settings['power_sensor']
-        matches = [s for s in sensors if s['id'] == selected] if selected else []
+        networked = selected == meters.METER_ID
+        reading = self.meter.take(now) if networked else None
+        found = [reading['watts']] if reading else [s['watts'] for s in sensors if s['id'] == selected]
+        modeled = ac
         if selected:
             # A whole-system meter replaces the model: nothing is assumed, and its reading is the wall power.
-            watts = matches[0]['watts'] if len(matches) == 1 else None
+            watts = found[0] if len(found) == 1 else None
             ac = watts if is_number(watts) and watts >= 0 else None
             other, issues = meter_rest(ac, cpu, gpus)
             board = efficiency = dc = None
@@ -182,14 +188,17 @@ class HardwareSampler:
             readings.write_powercap(c, now, domains)
             readings.write_estimate(c, now, cpu, gpus, board, other, len(cards), efficiency, dc, ac, components)
             readings.prune(c, now)
-            if len(matches) == 1:
-                c.execute('INSERT OR REPLACE INTO power_readings VALUES (?,?,?)', (now, selected, matches[0]['watts']))
+            if len(found) == 1:
+                c.execute('INSERT OR REPLACE INTO power_readings VALUES (?,?,?)', (now, selected, found[0]))
+            self.check.add(c, reading, modeled)
             # The previous minute too: its last energy segment ends with this reading.
             tiers.hw_refresh(c, now - 60, now + 1)
 
         state.status['powercap_error'] = '; '.join(errors) or None
         state.status['powercap_domains'] = [d['name'] for d in domains]
-        if selected and len(matches) != 1:
+        if networked:
+            state.status['power_error'] = state.status.get('meter_error') or (None if reading else 'Waiting for the first reading.')
+        elif selected and len(found) != 1:
             state.status['power_error'] = 'Selected sensor is unavailable or ambiguous; select it again.'
         else:
             state.status['power_error'] = None

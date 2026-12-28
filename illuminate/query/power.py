@@ -112,7 +112,18 @@ def estimate_summary(c, buckets: Buckets, start, end, rate, identities, trim, st
         result = _energy(c, 'estimate', 'ac_w', start, end, rate)
     result['latest'] = latest_estimate(c, end, identities)
     result['all_time'] = all_time_energy(c, 'estimate_ac_w', rate)
+    result['check'] = meter_check(c, start, end)
     return result
+
+
+def meter_check(c, start, end) -> dict | None:
+    """The energy counter of a network meter against its readings and the estimate, over the same seconds (meters/reader.py).
+    `estimate_counter_kwh` is the counter over the time that also has an estimate. None without rows."""
+    names = ('seconds', 'since', 'counter_kwh', 'measured_kwh', 'estimated_kwh', 'estimate_counter_kwh')
+    row = c.execute('SELECT sum(seconds), min(ts), sum(counter_kwh), sum(measured_kwh), sum(estimated_kwh), '
+                    'sum(CASE WHEN estimated_kwh IS NOT NULL THEN counter_kwh END) FROM meter_checks WHERE ts>=? AND ts<?',
+                    (start, end)).fetchone()
+    return dict(zip(names, row)) if row[0] else None
 
 
 def all_time_energy(c, hw_key: str, rate) -> dict | None:

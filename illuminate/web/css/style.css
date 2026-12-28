@@ -268,6 +268,10 @@ details p { color: var(--muted); }
 .hint { border-left: 3px solid var(--amber); padding: 4px 12px; margin-top: 14px; }
 
 /* Power */
+#meter { margin-top: 12px; }
+#meter-check { margin-top: 10px; }
+#meter pre { margin-bottom: 0; }
+#meter .actions + pre + .form-grid { margin-top: 14px; }
 .power-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 24px; }
 .power-head .big { font-size: 34px; font-weight: 650; }
 .power-head .unit { color: var(--muted); }

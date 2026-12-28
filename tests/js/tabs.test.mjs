@@ -630,7 +630,7 @@ test('settings render', () => {
   assert.match(html, /<option value="fixed" selected>/);
   assert.doesNotMatch(html, /GPU assignments|Whole-system power sensor|Engine identity names/);
   // One save button for the page, off until something changes.
-  assert.equal((html.match(/<button/g) || []).length, 1);
+  assert.equal((html.match(/<button class="primary"/g) || []).length, 1);
   assert.match(html, /<button class="primary" id="save" disabled>/);
   // A meter replaces the modeled inputs.
   assert.match(html, /id="modeled" hidden/);
@@ -729,4 +729,100 @@ test('settings mount enables save for changes, posts them and reports', async ()
   assert.equal(status.textContent, 'Select an engine start first.');
   assert.equal(posted.length, 3);
   settings.mount(new FakeElement(), d, ctx); // nothing to wire before the page is drawn
+});
+
+// --- network power meter ---
+
+const kinds = [
+  { type: 'shelly', label: 'Shelly plug', defaults: { auth: 'none', user: 'admin', power_path: ['apower'], power_unit: 'W', energy_path: ['aenergy', 'total'], energy_unit: 'Wh' } },
+  { type: 'http', label: 'Other', defaults: {} },
+];
+const meterData = (saved = null, sensor = settings.NETWORK_METER) => settingsData({ meter_kinds: kinds,
+  settings: { ...settingsData().settings, power_sensor: sensor, power_meter: saved } });
+
+test('settings shows the form of a network meter only when that source is chosen, and never a password', () => {
+  const fresh = settings.powerForm(meterData());
+  assert.match(fresh, /<div id="meter">/);
+  assert.match(fresh, /<option value="meter:network" selected>/);
+  assert.doesNotMatch(fresh, /Previously selected sensor|id="modeled" hidden/); // the estimate is still made, for the check
+  assert.match(fresh, /<option value="\[&quot;apower&quot;\]" selected>apower<\/option>/);
+  assert.match(settings.powerForm(meterData(null, '')), /<div id="meter" hidden>/);
+  const saved = settings.powerForm(meterData({ type: 'http', url: 'http://10.0.0.5/"x', auth: 'digest', user: 'admin', secret_set: true,
+    power_path: ['a', 0], energy_path: [], power_unit: 'kW', energy_unit: 'kWh' }));
+  assert.match(saved, /value="http:\/\/10\.0\.0\.5\/&quot;x"/);
+  assert.match(saved, /placeholder="saved; type to replace"/);
+  assert.match(saved, /selected>a › 0</);
+});
+
+test('the field choices show each number of the reply and keep the chosen field', () => {
+  const found = [{ path: ['apower'], value: 81.5 }, { path: ['sw:0', '<b>'], value: 2 }];
+  const html = settings.pathOptions(found, ['apower'], 'None');
+  assert.match(html, /selected>apower = 81\.5</);
+  assert.match(html, /sw:0 › &lt;b&gt; = 2/);
+  assert.equal((html.match(/<option/g) || []).length, 3);
+  assert.match(settings.pathOptions(found, ['gone'], 'None'), /selected>gone</);
+  assert.match(settings.pathOptions(found, undefined, 'None'), /value="\[\]" selected>None/);
+});
+
+const meterControls = (values = {}) => Object.entries({ type: 'shelly', url: '10.0.0.5', auth: 'none', user: '', secret: '',
+  power_path: '["apower"]', energy_path: '[]', power_unit: 'W', energy_unit: 'Wh', ...values })
+  .map(([part, value]) => control('power_meter', value, { part }));
+
+test('settings collect sends the whole meter, without an untouched password, and only while that source is chosen', () => {
+  const source = control('power_sensor', settings.NETWORK_METER);
+  const parts = meterControls();
+  const meter = { type: 'shelly', url: '10.0.0.5', auth: 'none', user: '', power_path: ['apower'], energy_path: [], power_unit: 'W', energy_unit: 'Wh' };
+  assert.deepEqual(settings.collect([source], [source, ...parts], meterData()), { power_sensor: settings.NETWORK_METER, power_meter: meter });
+  assert.deepEqual(settings.collect([parts[1]], [source, ...parts], meterData()), { power_meter: meter });
+  assert.equal(settings.meterOf(meterControls({ secret: 'pw' })).secret, 'pw');
+  source.value = '';
+  assert.deepEqual(settings.collect([source, parts[1]], [source, ...parts], meterData()), { power_sensor: '' });
+});
+
+test('the meter test shows the reply, fills the fields and reports a failure', async () => {
+  const source = control('power_sensor', '');
+  const parts = meterControls({ type: 'http' });
+  const part = (name) => parts.find((f) => f.dataset.part === name);
+  const root = formRoot([source, ...parts]);
+  const nodes = { '#save': new FakeElement(), '#saveStatus': new FakeElement(), '#modeled': new FakeElement(), '#meter': new FakeElement({ hidden: true }),
+    '#meterTest': new FakeElement(), '#meterStatus': new FakeElement(), '#meterReply': new FakeElement({ hidden: true }) };
+  Object.assign(root.children, nodes);
+  const answers = [{ reply: { apower: 5 }, fields: [{ path: ['apower'], value: 5 }] }, { reply: [], fields: [] }];
+  const asked = [];
+  settings.mount(root, meterData(null, ''), { testMeter: async (m) => { asked.push(m); if (!answers.length) throw new Error('Cannot reach the meter'); return answers.shift(); } });
+  source.value = settings.NETWORK_METER;
+  source.onchange();
+  assert.deepEqual([nodes['#meter'].hidden, nodes['#modeled'].hidden, nodes['#save'].disabled], [false, false, false]);
+  part('type').value = 'shelly';
+  part('type').onchange();
+  assert.deepEqual([part('user').value, part('energy_unit').value], ['admin', 'Wh']);
+  assert.match(part('energy_path').innerHTML, /selected>aenergy › total</);
+  // Back on the estimate, what was typed for the meter is nothing to save.
+  source.value = '';
+  source.onchange();
+  assert.equal(nodes['#save'].disabled, true);
+  source.value = settings.NETWORK_METER;
+  source.onchange();
+  await nodes['#meterTest'].onclick();
+  assert.equal(asked[0].type, 'shelly');
+  assert.match(nodes['#meterReply'].textContent, /"apower": 5/);
+  assert.equal(nodes['#meterReply'].hidden, false);
+  assert.match(part('power_path').innerHTML, /selected>apower = 5</);
+  assert.match(nodes['#meterStatus'].textContent, /Connected\. Check/);
+  await nodes['#meterTest'].onclick();
+  assert.match(nodes['#meterStatus'].textContent, /holds no numbers/);
+  await nodes['#meterTest'].onclick();
+  assert.deepEqual([nodes['#meterStatus'].textContent, nodes['#meterStatus'].className, nodes['#meterTest'].disabled],
+    ['Cannot reach the meter', 'save-status bad', false]);
+});
+
+test('the power card compares the meter counter with the readings and the estimate', () => {
+  const check = { seconds: 7200, since: 1, counter_kwh: 2, measured_kwh: 2.01, estimated_kwh: 1.5, estimate_counter_kwh: 1.6 };
+  const html = overview.powerCard({ estimate: { latest: estimate, check } });
+  assert.match(html, /Meter counter <b>2 kWh<\/b>/);
+  assert.match(html, /Readings <b>2\.01 kWh<\/b> \(\+0\.5%\)/);
+  assert.match(html, /Estimate <b>1\.5 kWh<\/b> \(−6\.3%\)/); // against the counter over the time that has an estimate
+  const small = overview.meterCheck({ ...check, counter_kwh: .004, measured_kwh: .001, estimated_kwh: null });
+  assert.doesNotMatch(small, /%|Estimate/);
+  assert.equal(overview.meterCheck(null), '');
 });

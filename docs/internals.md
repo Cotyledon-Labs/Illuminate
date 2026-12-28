@@ -14,6 +14,7 @@ For contributors. Install and configuration are in the [guide](guide.md).
 | `illuminate/host/` | Host-side readers for any server process: command line (`process.py`), files through `/proc` and mounts (`files.py`), configuration file (`configs.py`), secret redaction (`redact.py`) and the YAML reader (`miniyaml.py`). |
 | `illuminate/readings.py` | CPU power, the power estimate with its GPUs and components, and the BMC sensors, one column per value. `components` rows expire after 30 days. |
 | `illuminate/power.py` | Hardware collector loop, the power model and the BMC loop. |
+| `illuminate/meters/` | Power meters on the network: one class per kind, the HTTP client with its logins, the loop that asks the meter each second and the check of its energy counter (see its `README.md`). |
 | `illuminate/hardware/` | Readers for GPUs, hwmon, RAPL, IPMI, component activity, and GPU and CPU power settings (`tuning.py`). |
 | `illuminate/sensors.py` | The GPU sensor sampler: one reading per second of each amdgpu card (`hardware/gpusensors.py`). |
 | `illuminate/tiers.py` | Engine sample storage at 1 s to 1 h resolution, hardware power per minute, 10 minutes and hour. |
@@ -310,6 +311,7 @@ On the Analysis tab, "Compare one setting" lists each value that the chosen key 
 - Each row shows the time covered, the working time, the decode and prefill mean and P95, the mean wall power while the engine worked and while it was idle, the generated tokens and the tokens per joule. The other filters limit each row.
 - Wall power comes from the power meter chosen in Settings, else from the estimate.
 - With a meter chosen, the sampler stores its reading as the wall power (`estimate.ac_w`) and the reading less CPU and GPU power as `other_w`. It also keeps the raw reading in `power_readings`, which this comparison reads.
+- A network meter is asked every second in its own thread (`meters/reader.py`). Each 5-second sample stores the mean of the readings since the sample before it.
 - An engine row is working when a reading in it was active (`n_active`), and idle when it has only idle readings. Each power reading stands for the time since the one before it, at most 30 seconds, and counts for the engine row it falls in. Power is read about every 5 seconds, so very short bursts are approximate. On rows of a minute or longer (ranges that start more than 90 days ago), one active reading makes the whole row working.
 - Tokens per joule is the `out` sum of the requests that finished in that time, divided by the wall energy of the working time. Idle energy does not count.
 - The concurrency and workload filters limit speed, working time and working power. They leave tokens per joule empty, because one request can run through several levels and workloads. Idle power ignores them.

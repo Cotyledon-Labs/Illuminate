@@ -1,7 +1,7 @@
 // Page wiring: state, navigation, loading, live updates and chart drawing.
 // Views in tabs/*.js turn data into HTML; this file owns the DOM.
 
-import { ResponseCache, addChange, dashboardQuery, getJSON, prefetchQueries, reloadInterval, saveSettings } from './api.js';
+import { ResponseCache, addChange, dashboardQuery, getJSON, prefetchQueries, reloadInterval, saveSettings, testMeter } from './api.js';
 import { draw, layout, tooltipHtml } from './chart.js';
 import { DEFAULT_FILTERS, FILTER_TABS, activeCount, filtersHtml, mountFilters, readFilters } from './filters.js';
 import { TABS, esc, pageTitle } from './format.js';
@@ -161,7 +161,7 @@ function mountCharts(root, data = state.data) {
 }
 
 const context = () => ({
-  ui: state.ui, query: dashboardQuery(state), save: saveSettings, refresh: () => load(), redraw: renderMain,
+  ui: state.ui, query: dashboardQuery(state), save: saveSettings, testMeter, refresh: () => load(), redraw: renderMain,
   compare: (key) => { state.compare = key; load(); },
   addChange: (change) => addChange(state.server, change),
 });
