@@ -126,7 +126,7 @@ function mountCharts(root, data = state.data) {
     draw(ctx, L, data.events);
     canvas.onmousemove = (ev) => {
       const rect = canvas.getBoundingClientRect();
-      const html = tooltipHtml(L, key, L.T(((ev.clientX - rect.left) / rect.width) * width));
+      const html = tooltipHtml(L, key, L.T(((ev.clientX - rect.left) / rect.width) * width), data.events);
       tooltip.hidden = !html;
       if (!html) return;
       tooltip.innerHTML = html;

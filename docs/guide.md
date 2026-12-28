@@ -97,6 +97,8 @@ This tab shows decode speed by context length, time to first token, and statisti
 
 The line in each chart is the mean, and the band is the minimum to maximum. The first two charts also show the number of running requests on the right axis.
 
+A dashed vertical line in a chart marks an engine start. Orange is an upgrade, cyan is a config change, and purple is a restart or the first start seen. Point at a line to see its name and time. The tooltip also shows the version, the old and new version for an upgrade, and the changed settings.
+
 ![Performance tab: decode, prefill, scheduled prefill and decode step charts](images/performance.png)
 
 "Throughput by running requests" shows the engine's total speed at each number of running requests. The small line under a value is the speed for each request. The Overview and Analysis tabs show this table too.
