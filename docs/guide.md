@@ -67,7 +67,7 @@ The "System power" card splits the estimated wall power by component. It also sh
 
 Open **Time range** to pick a preset or enter local dates and times. Leave **To** blank to keep the end at the current time. Leave **From** blank to use the preset duration, or one hour if no preset applies.
 
-Every history tab shares the same selection. You can choose **All time** or a custom range longer than 31 days on any of them. Settings keeps your selection when you return. For **All time**, the daily token average starts on the first day with matching requests.
+Every history tab shares the same selection. You can choose **All time** or a custom range longer than 31 days on any of them. Settings keeps your selection when you return. For **All time**, the token averages start on the first day with matching requests.
 
 To see everything from one engine version, choose **All time** and set **Filters → Engine version**.
 
@@ -75,7 +75,9 @@ Overview and Tokens count all models unless you select one in **Filters**. The t
 
 The charts use your browser's local time. Choose **Day**, **Week** or **Month** to group output tokens by request finish time. Weeks start on Monday. The arrows on **Daily output** move three months at a time. Hover over a square for the date and count.
 
-**Busiest day** shows the date with the most output. **Peak hour** and **Peak weekday** show which hour of the day and day of the week had the most output across the range.
+The average and the busiest figure above the bars follow the same choice. For example, **Week** shows **Weekly average** and **Busiest week**, with the date of its Monday. The average divides the total by the number of bars. A week or month that is only partly in the range counts as a full bar.
+
+**Peak hour** and **Peak weekday** show which hour of the day and day of the week had the most output across the range.
 
 To estimate API cost, open **Set prices** under the model. Enter US dollars per million tokens for new input, cached input and output. Select **Save prices**. Illuminate uses these rates for the model's entire history across servers. It leaves unpriced models out of the estimate.
 

@@ -59,14 +59,13 @@ function timeline(a, period, output) {
   const ticks = keys.map((key, i) => i % stride ? '' : (period === 'Month' ? month : short).format(key));
   const buttons = ['Day', 'Week', 'Month'].map(p =>
     `<button data-period="${p}" aria-pressed="${p === period}" class="${p === period ? 'on' : ''}">${p}</button>`).join('');
-  const daily = [...a.Day.values()];
-  const best = peak(daily);
-  const date = [...a.Day.keys()][best];
+  const best = peak(values);
+  const average = { Day: 'Daily', Week: 'Weekly', Month: 'Monthly' }[period];
   return card('', `<div class="output-title"><h2>Output tokens</h2><div class="segmented">${buttons}</div></div>
-    <div class="output-summary"><span>Daily average <b>${fmt(output / daily.length, 0)}</b></span>
-    <span>Busiest day <b>${output ? full.format(date) + ' · ' + fmt(daily[best]) : '—'}</b></span></div>
+    <div class="output-summary"><span>${average} average <b>${fmt(output / values.length, 0)}</b></span>
+    <span>Busiest ${period.toLowerCase()} <b>${output ? labels[best] + ' · ' + fmt(values[best]) : '—'}</b></span></div>
     <div class="output-scroll"><div class="output-bars" style="min-width:max(410px, ${values.length * 9}px)">
-    <span class="output-scale">${compact(values[peak(values)])}</span>${columns(values, labels, ticks)}</div></div>`);
+    <span class="output-scale">${compact(values[best])}</span>${columns(values, labels, ticks)}</div></div>`);
 }
 
 function calendar(a, offset) {

@@ -97,6 +97,19 @@ test('activity granularity updates without fetching data and survives redraws', 
   assert.match(render(data, { ui }), /data-period="Month" aria-pressed="true"/);
 });
 
+test('the average and the busiest figure follow the selected day, week or month', () => {
+  const at = (month, day) => new Date(2026, month, day, 12).getTime() / 1000;
+  const minutes = { [at(10, 30) / 60]: 50, [at(11, 1) / 60]: 40, [at(11, 8) / 60]: 60, [at(11, 9) / 60]: 45 };
+  // Mon Nov 30 to Sun Dec 13: 14 days, 2 weeks, 2 months.
+  const d = { ...data, range: { start: at(10, 30), end: at(11, 13) }, tokens: { ...data.tokens, output: 195, minutes } };
+  const summary = (tokenPeriod) => render(d, { ui: { tokenPeriod } }).match(/<div class="output-summary">[\s\S]*?<\/div>/)[0];
+  assert.match(summary('Day'), /Daily average <b>14<.*Busiest day <b>Dec 8, 2026 · 60</s);
+  assert.match(summary('Week'), /Weekly average <b>98<.*Busiest week <b>Dec 7, 2026 · 105</s);
+  assert.match(summary('Month'), /Monthly average <b>98<.*Busiest month <b>Dec 2026 · 145</s);
+  const none = render({ ...d, tokens: { ...d.tokens, output: 0, minutes: {} } }, { ui: { tokenPeriod: 'Week' } });
+  assert.match(none, /Weekly average <b>0<.*Busiest week <b>—</s);
+});
+
 test('daily squares page through three local calendar months at a time', () => {
   const start = new Date(2024, 0, 1).getTime() / 1000;
   const end = new Date(2024, 5, 30, 12).getTime() / 1000;
