@@ -6,6 +6,7 @@ import { RANGES, TABS, pageTitle, rangeLabel } from '../../illuminate/web/js/for
 import { morph } from '../../illuminate/web/js/morph.js';
 
 const page = readFileSync(new URL('../../illuminate/web/index.html', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../illuminate/web/css/style.css', import.meta.url), 'utf8');
 
 test('index.html holds the tabs and exact rolling presets, with a local custom range', () => {
   assert.deepEqual([...page.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]), TABS);
@@ -35,6 +36,10 @@ test('one top bar holds the brand, tabs, time range, filters, server menu and st
 test('index.html names a description and an icon', () => {
   assert.match(page, /<meta\s+name="description"\s+content="[^"]+"/);
   assert.match(page, /<link rel="icon" href="\/static\/favicon\.svg"/);
+});
+
+test('the page keeps the space of its scrollbar, so a longer page does not move the content', () => {
+  assert.match(css, /^html \{[^}]*scrollbar-gutter: stable;/m);
 });
 
 test('the window title names the tab and the range; Settings has no range', () => {
