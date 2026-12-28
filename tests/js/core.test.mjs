@@ -285,6 +285,15 @@ test('api helpers', async () => {
   assert.equal(reloadInterval({ range: { bucket_s: 3600 } }), 60000);
 });
 
+test('testMeter returns the reply of the meter or throws its error', async () => {
+  let sent;
+  const good = await testMeter({ url: 'a' }, async (url, options) => { sent = [url, options.method, options.body]; return { ok: true, json: async () => ({ reply: 1, fields: [] }) }; });
+  assert.deepEqual(sent, ['/api/power-meter/test', 'POST', '{"url":"a"}']);
+  assert.deepEqual(good, { reply: 1, fields: [] });
+  await assert.rejects(testMeter({}, async () => ({ ok: false, status: 502, json: async () => ({ error: 'Cannot reach the meter' }) })), /Cannot reach/);
+  await assert.rejects(testMeter({}, async () => ({ ok: false, status: 500, json: async () => { throw new Error('x'); } })), /HTTP 500/);
+});
+
 test('response cache keeps the most recently used entries', () => {
   const cache = new ResponseCache(2);
   cache.set('a', 1);
@@ -412,13 +421,4 @@ test('settings filters: choose, list, remove and send', () => {
   assert.equal(q.get('compare'), 'cpu.boost');
   // The comparison belongs to the Analysis tab only, so other tabs keep their cache keys.
   assert.equal(new URLSearchParams(dashboardQuery({ tab: 'Overview', range: { hours: 1 }, compare: 'cpu.boost', filters: DEFAULT_FILTERS })).get('compare'), null);
-});
-
-test('testMeter returns the reply of the meter or throws its error', async () => {
-  let sent;
-  const good = await testMeter({ url: 'a' }, async (url, options) => { sent = [url, options.method, options.body]; return { ok: true, json: async () => ({ reply: 1, fields: [] }) }; });
-  assert.deepEqual(sent, ['/api/power-meter/test', 'POST', '{"url":"a"}']);
-  assert.deepEqual(good, { reply: 1, fields: [] });
-  await assert.rejects(testMeter({}, async () => ({ ok: false, status: 502, json: async () => ({ error: 'Cannot reach the meter' }) })), /Cannot reach/);
-  await assert.rejects(testMeter({}, async () => ({ ok: false, status: 500, json: async () => { throw new Error('x'); } })), /HTTP 500/);
 });
