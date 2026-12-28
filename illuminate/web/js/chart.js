@@ -14,6 +14,7 @@ export const SERIES_MAX = SERIES.length;
 const PAD = { left: 56, right: 16, top: 12, bottom: 26 };
 const OVERLAY_PAD = 40;
 const MARKER_HIT = 6;  // pixels from a marker within which the tooltip names it
+const MARKERS_SHOWN = 3;
 const CHANGES_SHOWN = 4;
 
 // Round axis bounds and a step of 1, 2, 2.5 or 5 x 10^n.
@@ -198,10 +199,13 @@ export function nearest(runs, ts) {
 }
 
 // The markers within MARKER_HIT pixels of time `ts`. `events` is every engine start in order,
-// so the one before an upgrade gives the old version.
+// so the one before an upgrade gives the old version. A crash loop puts dozens of starts there,
+// so only the nearest MARKERS_SHOWN are described.
 function markerRows(L, ts, events) {
-  return events.flatMap((e, i) => {
-    if (!inRange(L, e) || Math.abs(L.X(e.ts) - L.X(ts)) > MARKER_HIT) return [];
+  const away = (e) => Math.abs(L.X(e.ts) - L.X(ts));
+  const hits = events.map((e, i) => [e, i]).filter(([e]) => inRange(L, e) && away(e) <= MARKER_HIT);
+  const shown = [...hits].sort(([a], [b]) => away(a) - away(b)).slice(0, MARKERS_SHOWN).sort(([, i], [, j]) => i - j);
+  const blocks = shown.map(([e, i]) => {
     const from = e.kind === 'upgrade' && events[i - 1];
     const changes = Object.entries(e.config_changes || {});
     const rows = [
@@ -210,8 +214,11 @@ function markerRows(L, ts, events) {
       ...changes.slice(0, CHANGES_SHOWN).map(([name, c]) => `${esc(name)}: ${esc(JSON.stringify(c.before))} → ${esc(JSON.stringify(c.after))}`),
     ];
     if (changes.length > CHANGES_SHOWN) rows.push(`and ${changes.length - CHANGES_SHOWN} more`);
-    return [rows.join('<br>')];
-  }).join('<br>');
+    return rows.join('<br>');
+  });
+  const rest = hits.length - shown.length;
+  if (rest) blocks.push(`and ${rest} more event${rest === 1 ? '' : 's'}`);
+  return blocks.join('<br>');
 }
 
 export function tooltipHtml(L, key, ts, events = []) {

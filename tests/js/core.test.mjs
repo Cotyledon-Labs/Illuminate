@@ -474,3 +474,15 @@ test('tooltip shows a marker where there are no readings', () => {
   assert.match(html, /^<span class="sw"[^>]*><\/span>Restart/);
   assert.equal(hover(markerChart([null]), 4000), null);
 });
+
+test('tooltip shows the three markers nearest the pointer and counts the rest', () => {
+  const L = markerChart();
+  // Versions number the starts; they are 1 px apart, from 3 px left of 5000 s to 3 px right.
+  const starts = (n) => Array.from({ length: n }, (_, i) => ({ ts: L.T(L.X(5000) - 3 + i), kind: 'restart', version: `v${i}` }));
+  const shown = (html) => html.match(/v\d/g);
+  const many = hover(L, 5000, starts(7), 1.2);
+  assert.deepEqual(shown(many), ['v3', 'v4', 'v5']);  // nearest the pointer, in time order
+  assert.match(many, /v5<br>and 4 more events$/);
+  assert.match(hover(L, 5000, starts(4)), /<br>and 1 more event$/);
+  assert.doesNotMatch(hover(L, 5000, starts(3)), /more event/);
+});
