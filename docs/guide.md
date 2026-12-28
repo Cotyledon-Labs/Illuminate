@@ -50,6 +50,8 @@ It has no dependencies beyond Python 3.9 or later (standard library only) and a 
 
 ## Dashboard tabs
 
+The top bar holds the tabs, the time range button, **Filters**, the server menu and the status. The server menu shows with two or more servers. In a narrow window, the tabs move to their own line and can scroll sideways. A small status shows only its dot. Point at the dot to read the text.
+
 The images show parts of each tab, from one host with a Radiance server and two GPUs. The range is 7 days. Each section links to an image of the full page.
 
 ### Overview
@@ -66,7 +68,7 @@ The "System power" card splits the estimated wall power by component. It also sh
 
 ### Tokens
 
-Open **Time range** to pick a preset or enter local dates and times. Leave **To** blank to keep the end at the current time. Leave **From** blank to use the preset duration, or one hour if no preset applies.
+Open **Time range** in the top bar to pick a preset or enter local dates and times. In some window widths, the button shows only the selected range. Leave **To** blank to keep the end at the current time. Leave **From** blank to use the preset duration, or one hour if no preset applies.
 
 Every history tab shares the same selection. You can choose **All time** or a custom range longer than 31 days on any of them. Settings keeps your selection when you return. For **All time**, the token averages start on the first day with matching requests.
 
@@ -97,6 +99,8 @@ This tab shows decode speed by context length, time to first token, and statisti
 ### Performance
 
 The line in each chart is the mean, and the band is the minimum to maximum. The first two charts also show the number of running requests on the right axis.
+
+A dashed vertical line in a chart marks an engine start. Orange is an upgrade, cyan is a config change, and purple is a restart or the first start seen. Point at a line to see its name and time. The tooltip also shows the version, the old and new version for an upgrade, and the changed settings.
 
 ![Performance tab: decode, prefill, scheduled prefill and decode step charts](images/performance.png)
 

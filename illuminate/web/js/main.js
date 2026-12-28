@@ -69,11 +69,25 @@ function update(node, html) {
 
 const setAttribute = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
 
+// The tab strip can scroll sideways. Bring the open tab into view when it changes, not on each reload,
+// so a strip that the user scrolled stays put.
+let revealed = '';
+const revealTab = () => $('tabs').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+// Below 1240 px (style.css) the tabs are the last row. Keyboard focus follows the page's order, so they move there too.
+function placeTabs(oneLine) {
+  const nav = $('tabs').parentElement;
+  if (oneLine) document.querySelector('.brand').after(nav);
+  else document.querySelector('.topbar').append(nav);
+}
+
 function renderNav() {
   const label = rangeText(state.range);
   document.title = pageTitle(state.tab, label);
   update($('tabs'), currentTabs().map((t) => `<button role="tab" class="${t === state.tab ? 'on' : ''}" data-tab="${t}">${t}</button>`).join(''));
   $('rangeLabel').textContent = label;
+  setAttribute($('ranges'), 'title', `Time range: ${label}`);
+  $('ranges').classList.toggle('long', label.length > 'All time'.length);
   const n = activeCount(state.filters);
   const toggle = $('filterToggle');
   update(toggle, `${n ? `Filters (${n})` : 'Filters'}<span class="chevron" aria-hidden="true"></span>`);
@@ -81,12 +95,21 @@ function renderNav() {
   setAttribute(toggle, 'aria-expanded', String(state.showFilters));
   toggle.hidden = !FILTER_TABS.includes(state.tab);
   $('ranges').hidden = state.tab === 'Settings';
+  if (state.tab !== revealed) {
+    revealed = state.tab;
+    revealTab();
+  }
+}
+
+// The tooltip holds the whole text: a narrow bar shows only the dot.
+function setStatus(ok, text, title) {
+  update($('status'), `<span class="dot ${ok ? 'ok' : 'bad'}"></span><span class="status-text">${esc(text)}</span>`);
+  setAttribute($('status'), 'title', title);
 }
 
 function renderStatus() {
   const s = statusText(state.data);
-  update($('status'), `<span class="dot ${s.ok ? 'ok' : 'bad'}"></span>${esc(s.text)}`);
-  setAttribute($('status'), 'title', s.error);
+  setStatus(s.ok, s.text, s.error ? `${s.text} · ${s.error}` : s.text);
   update($('version'), esc('v' + state.data.version));
 }
 
@@ -126,7 +149,7 @@ function mountCharts(root, data = state.data) {
     draw(ctx, L, data.events);
     canvas.onmousemove = (ev) => {
       const rect = canvas.getBoundingClientRect();
-      const html = tooltipHtml(L, key, L.T(((ev.clientX - rect.left) / rect.width) * width));
+      const html = tooltipHtml(L, key, L.T(((ev.clientX - rect.left) / rect.width) * width), data.events);
       tooltip.hidden = !html;
       if (!html) return;
       tooltip.innerHTML = html;
@@ -176,7 +199,11 @@ function patchLive() {
 }
 
 function showError(error) {
-  update($('status'), `<span class="dot bad"></span>${esc(String(error.message || error))}`);
+  const message = String(error.message || error);
+  setStatus(false, message, message);
+  // Before the first data the page is empty, and a touch screen cannot show the tooltip of a cut-off status.
+  const loading = $('main').querySelector('.loading');
+  if (loading) loading.textContent = `Could not load: ${message}`;
 }
 
 function show(data) {
@@ -303,6 +330,9 @@ async function refreshServers() {
 }
 
 async function init() {
+  const oneLine = window.matchMedia('(min-width: 1240px)');
+  oneLine.onchange = () => placeTabs(oneLine.matches);
+  placeTabs(oneLine.matches);
   readHash();
   await loadServers();
   renderNav();
@@ -324,7 +354,16 @@ async function init() {
   });
   $('filterToggle').onclick = () => { state.showFilters = !state.showFilters; renderNav(); if (state.data) renderFilters(); };
   let resizeTimer;
-  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state.data && mountCharts($('main')), 150); });
+  let width = window.innerWidth;
+  const resized = () => {
+    // A phone changes only the height when its URL bar comes or goes; the strip must stay where the user left it.
+    if (window.innerWidth !== width) {
+      width = window.innerWidth;
+      revealTab();
+    }
+    if (state.data) mountCharts($('main'));
+  };
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(resized, 150); });
   load();
   streams = whileVisible(document, openStreams);
 }

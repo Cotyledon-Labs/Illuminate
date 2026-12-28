@@ -1,17 +1,15 @@
-import { duration, esc, fmt, timeText } from '../format.js';
+import { EVENT_LABEL, duration, esc, fmt, timeText } from '../format.js';
 import { getJSON } from '../api.js';
 import { comboHtml, mountCombo } from '../combo.js';
 import { settingText } from '../filters.js';
 import { card, concurrencyCard, details, kvTable, table } from '../ui.js';
 import { DEFAULT_PAGING, changesCard, clip, mountChanges, mountClips } from './changes.js';
 
-const KIND_LABEL = { upgrade: 'Upgrade', restart: 'Restart', config: 'Config change', 'first observed': 'First seen' };
-
 export function eventsTable(events) {
   if (!events?.length) return '<p class="empty">No engine starts recorded.</p>';
   const rows = [...events].reverse().map((e) => {
     const changes = e.config_changes ? Object.entries(e.config_changes).map(([k, v]) => `${k}: ${JSON.stringify(v.before)} → ${JSON.stringify(v.after)}`).join('; ') : '';
-    return `<tr><td>${esc(timeText(e.ts))}</td><td><span class="tag ${esc(e.kind.replace(' ', '-'))}">${esc(KIND_LABEL[e.kind] || e.kind)}</span></td><td>${esc(e.version)}</td><td>${esc(e.provenance)}</td><td class="wrap">${esc(changes || '—')}</td></tr>`;
+    return `<tr><td>${esc(timeText(e.ts))}</td><td><span class="tag ${esc(e.kind.replace(' ', '-'))}">${esc(EVENT_LABEL[e.kind] || e.kind)}</span></td><td>${esc(e.version)}</td><td>${esc(e.provenance)}</td><td class="wrap">${esc(changes || '—')}</td></tr>`;
   }).join('');
   return `<div class="table-wrap"><table><thead><tr><th>Time</th><th>Event</th><th>Version</th><th>Version source</th><th>Config changes</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }

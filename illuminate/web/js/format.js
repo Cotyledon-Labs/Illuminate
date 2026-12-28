@@ -2,6 +2,8 @@
 
 export const TABS = ['Overview', 'Tokens', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis', 'Settings'];
 export const RANGES = [1 / 60, 5 / 60, 0.25, 1, 6, 24, 168, 720];
+// Names of the engine events (query/scope.py load_epochs).
+export const EVENT_LABEL = { upgrade: 'Upgrade', restart: 'Restart', config: 'Config change', 'first observed': 'First seen' };
 
 export function rangeLabel(hours) {
   if (hours < 1) return Math.round(hours * 60) + 'm';

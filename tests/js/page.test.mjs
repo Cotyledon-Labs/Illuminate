@@ -6,6 +6,7 @@ import { RANGES, TABS, pageTitle, rangeLabel } from '../../illuminate/web/js/for
 import { morph } from '../../illuminate/web/js/morph.js';
 
 const page = readFileSync(new URL('../../illuminate/web/index.html', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../illuminate/web/css/style.css', import.meta.url), 'utf8');
 
 test('index.html holds the tabs and exact rolling presets, with a local custom range', () => {
   assert.deepEqual([...page.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]), TABS);
@@ -19,9 +20,26 @@ test('index.html holds the tabs and exact rolling presets, with a local custom r
   assert.deepEqual(ranges.map(m => Number(m[1])), RANGES);
 });
 
+test('one top bar holds the brand, tabs, time range, filters, server menu and status', () => {
+  const header = page.match(/<header class="topbar">[\s\S]*?<\/header>/)[0];
+  // Source order is the order of the one-line layout, for keyboard focus. main.js moves the tabs last in the others.
+  const at = ['class="brand"', 'id="tabs"', 'id="ranges"', 'id="filterToggle"', 'id="servers"', 'id="status"'].map((part) => header.indexOf(part));
+  assert.ok(at.every((i) => i >= 0), String(at));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  // The panel that Filters opens stays below the bar, and there is no second row of controls.
+  assert.doesNotMatch(header, /id="filters"/);
+  assert.doesNotMatch(page, /toolbar/);
+  const css = readFileSync(new URL('../../illuminate/web/css/style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.toolbar/);
+});
+
 test('index.html names a description and an icon', () => {
   assert.match(page, /<meta\s+name="description"\s+content="[^"]+"/);
   assert.match(page, /<link rel="icon" href="\/static\/favicon\.svg"/);
+});
+
+test('the page keeps the space of its scrollbar, so a longer page does not move the content', () => {
+  assert.match(css, /^html \{[^}]*scrollbar-gutter: stable;/m);
 });
 
 test('the window title names the tab and the range; Settings has no range', () => {

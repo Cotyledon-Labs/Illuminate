@@ -19,31 +19,33 @@
 				<h1>Illuminate</h1>
 				<span id="version" class="muted"></span>
 			</div>
-			<div id="servers"></div>
-			<div id="status" class="status" role="status">
-				<span class="dot"></span>Connecting…
-			</div>
-		</header>
-		<nav class="toolbar">
-			<div id="tabs" class="tabs" role="tablist">
-				<button role="tab" data-tab="Overview">Overview</button>
-				<button role="tab" data-tab="Tokens">Tokens</button>
-				<button role="tab" data-tab="Requests">Requests</button>
-				<button role="tab" data-tab="Performance">Performance</button>
-				<button role="tab" data-tab="Memory">Memory</button>
-				<button role="tab" data-tab="Hardware">Hardware</button>
-				<button role="tab" data-tab="Analysis">Analysis</button>
-				<button role="tab" data-tab="Settings">Settings</button>
-			</div>
-			<div class="toolbar-right">
+			<nav class="bar-nav">
+				<div id="tabs" class="tabs" role="tablist">
+					<button role="tab" data-tab="Overview">Overview</button>
+					<button role="tab" data-tab="Tokens">Tokens</button>
+					<button role="tab" data-tab="Requests">Requests</button>
+					<button role="tab" data-tab="Performance">Performance</button>
+					<button role="tab" data-tab="Memory">Memory</button>
+					<button role="tab" data-tab="Hardware">Hardware</button>
+					<button role="tab" data-tab="Analysis">Analysis</button>
+					<button role="tab" data-tab="Settings">Settings</button>
+				</div>
+			</nav>
+			<div class="bar-end">
 				<button id="ranges" class="ghost" aria-haspopup="dialog">
-					Time range · <span id="rangeLabel">1h</span> ▾
+					<span class="bar-word">Time range ·</span>
+					<span id="rangeLabel">1h</span>
+					<span>▾</span>
 				</button>
 				<button id="filterToggle" class="ghost">
 					Filters<span class="chevron" aria-hidden="true"></span>
 				</button>
+				<div id="servers"></div>
+				<div id="status" class="status" role="status" title="Connecting…">
+					<span class="dot"></span><span class="status-text">Connecting…</span>
+				</div>
 			</div>
-		</nav>
+		</header>
 		<dialog id="rangeDialog" aria-labelledby="rangeTitle">
 			<h2 id="rangeTitle">Time range</h2>
 			<div id="presets" class="actions">

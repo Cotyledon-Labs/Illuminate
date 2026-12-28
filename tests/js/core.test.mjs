@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { display, duration, esc, fmt, humanize, label, metric, rangeLabel, timeText } from '../../illuminate/web/js/format.js';
-import { CONTEXT_STEPS, SPEED_STEPS, SERIES, compact, draw, layout, multiChartCard, nearest, niceScale, segments, steppedTicks, tooltipHtml, valueRange, chartCard } from '../../illuminate/web/js/chart.js';
+import { COLORS, CONTEXT_STEPS, SPEED_STEPS, SERIES, compact, draw, layout, multiChartCard, nearest, niceScale, segments, steppedTicks, tooltipHtml, valueRange, chartCard } from '../../illuminate/web/js/chart.js';
 import { card, chartGrid, concurrencyCard, concurrencyTable, details, flatten, kvTable, runningRequests, statusText, table, tiles, watts } from '../../illuminate/web/js/ui.js';
 import { ResponseCache, addChange, dashboardQuery, getJSON, prefetchQueries, reloadInterval, saveSettings, testMeter } from '../../illuminate/web/js/api.js';
 import { DEFAULT_FILTERS, activeCount, filtersHtml, mountFilters, readFilters, settingText } from '../../illuminate/web/js/filters.js';
@@ -421,4 +421,77 @@ test('settings filters: choose, list, remove and send', () => {
   assert.equal(q.get('compare'), 'cpu.boost');
   // The comparison belongs to the Analysis tab only, so other tabs keep their cache keys.
   assert.equal(new URLSearchParams(dashboardQuery({ tab: 'Overview', range: { hours: 1 }, compare: 'cpu.boost', filters: DEFAULT_FILTERS })).get('compare'), null);
+});
+
+// A plot 528 px wide over 10,000 s: one pixel is about 19 s, so hits are a matter of pixels, not seconds.
+const markerChart = (points = [[0, 1, 1, 1], [100, 1, 1, 1]]) =>
+  layout({ width: 600, height: 200, key: 'decode', start: 0, end: 10000, points });
+const EVENTS = [
+  { ts: 1000, kind: 'first observed', version: '2.4.0' },
+  { ts: 3000, kind: 'restart', version: '2.4.0' },
+  { ts: 5000, kind: 'upgrade', version: '2.5.0' },
+  { ts: 7000, kind: 'config', version: '2.5.0', config_changes: { max_num_seqs: { before: 4, after: 8 } } },
+];
+const hover = (L, ts, events = EVENTS, offset = 0) => tooltipHtml(L, 'decode', L.T(L.X(ts) + offset), events);
+
+test('tooltip names the marker under the pointer, in its color', () => {
+  const L = markerChart();
+  const marker = (color, name, ts) => new RegExp(`background:${color}"></span>${name} · ${timeText(ts)}`);
+  assert.match(hover(L, 1000), marker(COLORS['first observed'], 'First seen', 1000));
+  assert.match(hover(L, 1000), /Version 2\.4\.0/);
+  assert.match(hover(L, 3000), marker(COLORS.restart, 'Restart', 3000));
+  assert.match(hover(L, 3000), /Version 2\.4\.0/);
+  assert.match(hover(L, 5000), marker(COLORS.upgrade, 'Upgrade', 5000));
+  assert.match(hover(L, 5000), /Version 2\.4\.0 → 2\.5\.0/);
+  assert.match(hover(L, 7000), marker(COLORS.config, 'Config change', 7000));
+  assert.match(hover(L, 7000), /max_num_seqs: 4 → 8/);
+  assert.match(hover(L, 7000), /Mean 1 tok\/s/);  // the readings stay
+});
+
+test('tooltip hit distance is in pixels and leaves the rest unchanged', () => {
+  const L = markerChart();
+  const plain = tooltipHtml(L, 'decode', 5000);
+  assert.match(hover(L, 5000, EVENTS, 5), /Upgrade/);
+  assert.match(hover(L, 5000, EVENTS, -5), /Upgrade/);
+  assert.equal(hover(L, 5000, EVENTS, 9), plain);
+  assert.equal(tooltipHtml(L, 'decode', 5000, []), plain);
+  // A marker outside the range is not drawn, so it is not named either.
+  assert.doesNotMatch(tooltipHtml(L, 'decode', 10000, [{ ts: 10050, kind: 'restart', version: '1' }]), /Restart/);
+});
+
+test('tooltip names every marker near the pointer', () => {
+  const L = markerChart();
+  const html = hover(L, 3000, [EVENTS[1], { ts: 3080, kind: 'upgrade', version: '2.5.0' }]);
+  assert.match(html, /Restart/);
+  assert.match(html, /Upgrade[\s\S]*2\.4\.0 → 2\.5\.0/);
+});
+
+test('tooltip escapes event values, caps long change lists and accepts an unknown kind', () => {
+  const L = markerChart();
+  const changes = Object.fromEntries(['<k>', 'b', 'c', 'd', 'e', 'f'].map((k) => [k, { before: null, after: '<i>' }]));
+  const html = hover(L, 5000, [{ ts: 1, kind: 'restart', version: '<a>' },
+    { ts: 5000, kind: 'upgrade', version: '<b>', config_changes: changes }]);
+  assert.match(html, /&lt;a&gt; → &lt;b&gt;/);
+  assert.match(html, /&lt;k&gt;: null → &quot;&lt;i&gt;&quot;/);
+  assert.match(html, /d: null[^<]*&quot;<br>and 2 more/);
+  assert.doesNotMatch(html, /<i>|<a>|<k>|e: null/);
+  assert.match(hover(L, 5000, [{ ts: 5000, kind: '<odd>', version: '1' }]), new RegExp(`${COLORS.restart}"></span>&lt;odd&gt;`));
+});
+
+test('tooltip shows a marker where there are no readings', () => {
+  const html = hover(markerChart([null]), 3000);
+  assert.match(html, /^<span class="sw"[^>]*><\/span>Restart/);
+  assert.equal(hover(markerChart([null]), 4000), null);
+});
+
+test('tooltip shows the three markers nearest the pointer and counts the rest', () => {
+  const L = markerChart();
+  // Versions number the starts; they are 1 px apart, from 3 px left of 5000 s to 3 px right.
+  const starts = (n) => Array.from({ length: n }, (_, i) => ({ ts: L.T(L.X(5000) - 3 + i), kind: 'restart', version: `v${i}` }));
+  const shown = (html) => html.match(/v\d/g);
+  const many = hover(L, 5000, starts(7), 1.2);
+  assert.deepEqual(shown(many), ['v3', 'v4', 'v5']);  // nearest the pointer, in time order
+  assert.match(many, /v5<br>and 4 more events$/);
+  assert.match(hover(L, 5000, starts(4)), /<br>and 1 more event$/);
+  assert.doesNotMatch(hover(L, 5000, starts(3)), /more event/);
 });
