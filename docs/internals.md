@@ -76,8 +76,6 @@ The slot lines keep their place, so requests that come and go do not move the pa
 
 The page keeps the last 24 dashboard responses in memory. For ranges up to 31 days, it fetches the other tabs in the background, one at a time. It skips this step for All time. A tab switch draws the stored response while the new data loads. The page never stores the Settings tab.
 
-The time picker reads `version_periods` from the dashboard. Each period starts at the first observation of a different known version. The dashboard and CSV export resolve `period` (the start timestamp) on each request. They exclude the next version's first instant. The page skips background loads for these periods.
-
 The server compresses responses of 2 kB or more with gzip when the browser accepts it.
 
 ### Averages

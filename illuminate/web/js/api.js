@@ -71,8 +71,8 @@ export class ResponseCache {
 // Queries for the other tabs with the same range and filters, loaded in the background.
 // Settings is left out: it holds a form that must never show stale values.
 export function prefetchQueries(state, tabs = TABS) {
-  const { all, period, start, end } = state.range;
-  if (all || period != null || (end ?? Date.now() / 1000) - start > 31 * 86400) return [];
+  const { all, start, end } = state.range;
+  if (all || (end ?? Date.now() / 1000) - start > 31 * 86400) return [];
   // A comparison is heavy, so only the Analysis tab's own load asks for it.
   return tabs.filter((tab) => tab !== state.tab && tab !== 'Settings').map((tab) => dashboardQuery({ ...state, tab, compare: '' }));
 }

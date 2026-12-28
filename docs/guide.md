@@ -69,9 +69,7 @@ Open **Time range** to pick a preset or enter local dates and times. Leave **To*
 
 Every history tab shares the same selection. You can choose **All time** or a custom range longer than 31 days on any of them. Settings keeps your selection when you return. For **All time**, the daily token average starts on the first day with matching requests.
 
-In **Time range**, choose an **Engine version** to see the full period from its first recorded start until the next version starts. Restarts of the same version and gaps stay in that period. The latest period ends at the current time. If you return to an earlier version, it gets a new entry.
-
-This choice clears the engine version and engine start filters. To combine separate periods for one version, choose **All time** and set **Filters → Engine version**.
+To see everything from one engine version, choose **All time** and set **Filters → Engine version**.
 
 Overview and Tokens count all models unless you select one in **Filters**. The totals follow engine version, engine start and setting filters. They include every recorded request that finished in the range.
 

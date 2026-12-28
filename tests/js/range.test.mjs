@@ -20,7 +20,6 @@ test('all tabs keep the same long range without background prefetch', () => {
 test('links restore valid ranges and ignore invalid timestamps and presets', () => {
   const read = (s) => readRange(new URLSearchParams(s));
   assert.deepEqual(read('all=true'), { all: true });
-  assert.deepEqual(read('period=1700000000.125'), { period: 1700000000.125 });
   assert.deepEqual(read('hours=24'), { hours: 24 });
   assert.deepEqual(read('start=0&end=120'), { start: 0, end: 120 });
   for (const bad of ['hours=123', 'start=100&end=10', 'start=NaN&end=1', 'start=10&end=Infinity', 'start=0&end=10000000001', 'end=12', '']) {
@@ -30,8 +29,7 @@ test('links restore valid ranges and ignore invalid timestamps and presets', () 
 
 test('picker uses local dates, validates custom bounds and switches to rolling presets', () => {
   const controls = { ranges: {}, rangeDialog: { showModal() { this.open = true; }, close() { this.open = false; } },
-    rangeForm: {}, rangeFrom: {}, rangeTo: {}, rangeCancel: {}, rangeError: {}, rangeAll: {}, presets: {},
-    periodPicker: {}, rangePeriod: {} };
+    rangeForm: {}, rangeFrom: {}, rangeTo: {}, rangeCancel: {}, rangeError: {}, rangeAll: {}, presets: {} };
   const state = { tab: 'Requests', range: { hours: 6 } };
   const preset = { dataset: { hours: '6' }, setAttribute(k, v) { this[k] = v; } };
   controls.presets.children = [preset, { ...preset, id: 'rangeAll' }];
@@ -39,7 +37,6 @@ test('picker uses local dates, validates custom bounds and switches to rolling p
   const { ranges, rangeDialog, rangeForm, rangeFrom, rangeTo, rangeCancel, rangeError, rangeAll, presets } = controls;
   ranges.onclick();
   assert.equal(rangeDialog.open, true);
-  assert.equal(controls.periodPicker.hidden, true);
   assert.equal(preset['aria-pressed'], 'true');
   assert.ok(!rangeAll.hidden);
   controls.rangeFrom.value = '';
@@ -84,24 +81,4 @@ test('picker uses local dates, validates custom bounds and switches to rolling p
   assert.equal(rangeDialog.open, true);
   presets.onclick({ target: { dataset: { hours: '168' } } });
   assert.deepEqual(state.range, { hours: 168 });
-  const period = { version: '1.2.3', start: 1700000000, end: 1700000900 };
-  state.data = { version_periods: [{ version: '2<3', start: period.end, end: null }, period] };
-  ranges.onclick();
-  assert.equal(controls.periodPicker.hidden, false);
-  assert.match(controls.rangePeriod.innerHTML, /2&lt;3.*Now.*1\.2\.3/);
-  controls.rangePeriod.value = String(period.start);
-  controls.rangePeriod.onchange();
-  assert.equal(rangeDialog.open, false);
-  assert.deepEqual(state.range, { period: period.start });
-  assert.match(rangeText(state.range, state.data), /1\.2\.3/);
-  assert.match(rangeText(state.range), /Engine version/);
-  ranges.onclick();
-  assert.equal(controls.rangePeriod.value, String(period.start));
-  assert.ok(rangeTo.value > rangeFrom.value);
-  assert.deepEqual(prefetchQueries(state), []);
-  controls.rangePeriod.value = String(period.end);
-  controls.rangePeriod.onchange();
-  ranges.onclick();
-  assert.equal(rangeTo.value, '');
-  assert.match(rangeText(state.range, state.data), /Now/);
 });

@@ -70,7 +70,7 @@ function update(node, html) {
 const setAttribute = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
 
 function renderNav() {
-  const label = rangeText(state.range, state.data);
+  const label = rangeText(state.range);
   document.title = pageTitle(state.tab, label);
   update($('tabs'), currentTabs().map((t) => `<button role="tab" class="${t === state.tab ? 'on' : ''}" data-tab="${t}">${t}</button>`).join(''));
   $('rangeLabel').textContent = label;
@@ -263,7 +263,6 @@ function renderServers() {
   if (select) select.onchange = () => {
     state.server = select.value;
     state.ui.tokenOffset = 0;
-    if (state.range.period != null) state.range = { hours: 1 };
     state.data = null;
     state.filters = { ...DEFAULT_FILTERS }; // versions, starts and settings belong to one server
     state.compare = '';
@@ -316,7 +315,6 @@ async function init() {
     switchView();
   };
   mountRange($, state, range => {
-    if (range.period != null) Object.assign(state.filters, { epoch: '', version: '' });
     state.range = range;
     state.ui.tokenOffset = 0;
     state.ui.requests.page = 0;

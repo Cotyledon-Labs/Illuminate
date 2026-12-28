@@ -126,14 +126,14 @@ def token_usage(c, start, end, epochs, model, chosen, detail):
 
 
 def load_requests(c, start, end, epochs: EpochLookup, model: Model, chosen: list | None, paging: dict,
-                  plot_max: int, *, in_period=False) -> dict:
+                  plot_max: int) -> dict:
     """Finished requests in scope, with the table page selected by parse_request_paging."""
     where, args = request_scope(c, start, end, epochs, model, chosen)
     # The plots and the statistics read the number columns of the newest `plot_max` requests: (context, speed,
     # first token) points and a first-token histogram. Without a chosen version or engine start they stop at the
     # current engine version: older ones ran another engine. Only the count covers the whole range.
     plot_where, plot_args, version = where, list(args), epochs.version
-    if not (in_period or epochs.version or epochs.epoch) and epochs.timeline:
+    if not (epochs.version or epochs.epoch) and epochs.timeline:
         version = epochs.timeline[-1]['version']
         current = [e for e in epoch_starts(c)[1] if epochs.versions.get(e) == version]
         plot_where += f' AND epoch IN ({",".join("?" * len(current))})'

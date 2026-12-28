@@ -11,6 +11,8 @@ test('index.html holds the tabs and exact rolling presets, with a local custom r
   assert.deepEqual([...page.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]), TABS);
   assert.deepEqual(TABS.slice(0, 2), ['Overview', 'Tokens']);
   assert.match(page, /id="rangeAll">All time/);
+  // Filters holds the engine version choice; the time picker does not repeat it.
+  assert.doesNotMatch(page.match(/<dialog id="rangeDialog"[\s\S]*?<\/dialog>/)[0], /<select|Engine version/);
   assert.equal([...page.matchAll(/type="datetime-local"/g)].length, 2);
   const ranges = [...page.matchAll(/data-hours="([^"]+)">([^<]+)</g)];
   assert.deepEqual(ranges.map((m) => m[2].trim()), RANGES.map(rangeLabel));

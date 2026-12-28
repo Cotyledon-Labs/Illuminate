@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from .. import VERSION, db, readings, settings_log, state, tiers
 from ..hardware import gpus, hwmon
 from .compare import compare_setting
-from .params import TABS, BadRequest, number, parse_filters, parse_request_paging, parse_window
+from .params import TABS, BadRequest, parse_filters, parse_request_paging, parse_window
 from .power import aggregate_powercap, estimate_summary, latest_estimate, sensor_groups
 from .requests import load_requests, scheduler_deltas, token_usage
 from .samples import Buckets, EngineQuery, engine_keys
-from .scope import EpochLookup, Model, intersect, load_epochs, period_window, setting_spans, version_periods
+from .scope import EpochLookup, Model, intersect, load_epochs, setting_spans
 
 CHANGE_ROWS = 200  # settings changes listed on the Analysis tab
 
@@ -64,7 +64,7 @@ def hardware(v: View, result: dict) -> list:
 
 def requests(v: View, result: dict) -> list:
     result.update(load_requests(v.c, v.start, v.end, v.lookup, v.model, v.chosen, parse_request_paging(v.params),
-                                v.settings['request_plot_max'], in_period='period' in v.params))
+                                v.settings['request_plot_max']))
     return []
 
 
@@ -120,8 +120,7 @@ def dashboard(params: dict, now: float | None = None) -> dict:
     if tab not in TABS:
         raise BadRequest('unknown tab')
     usage = tab in ('Overview', 'Tokens')
-    period = number(params, 'period')
-    all_time = period is None and params.get('all') == 'true'
+    all_time = params.get('all') == 'true'
     filters = parse_filters(params)
     saved = db.settings()
     labels = saved['historical_labels']
@@ -129,16 +128,12 @@ def dashboard(params: dict, now: float | None = None) -> dict:
     result = live_view(tab)
     identities = gpus.cached() if tab in ('Overview', 'Hardware') else []
     with db.connect() as c:
-        result['version_periods'] = version_periods(c, labels)
-        if period is not None:
-            start, end = period_window(result['version_periods'], period, now)
-        else:
-            start, end = (history_start(c, now), now) if all_time else parse_window(params, now)
+        start, end = (history_start(c, now), now) if all_time else parse_window(params, now)
         resolution, table = tiers.pick(start, end, now, filters)
         buckets = Buckets(start, end, resolution)
         result.update(tab=tab, range={'start': start, 'end': end, 'bucket_s': buckets.width, 'resolution_s': resolution},
                       chart_limits=saved['chart_limits'], mode=filters['mode'])
-        result['range'].update(all=all_time, custom=period is not None or 'start' in params or 'end' in params)
+        result['range'].update(all=all_time, custom='start' in params or 'end' in params)
         model = Model(c, filters['model'], start, end)
         token_model = model if filters['model'] else None
         epochs, timeline, events = load_epochs(c, labels, token_model if tab == 'Tokens' else model)
