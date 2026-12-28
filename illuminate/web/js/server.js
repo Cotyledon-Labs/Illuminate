@@ -19,5 +19,5 @@ export function tabsFor(all, info) {
 export function selectorHtml(servers, selected) {
   if (!servers || servers.length < 2) return '';
   const options = servers.map((s) => `<option value="${esc(s.id)}"${s.id === selected ? ' selected' : ''}>${esc(s.id)} (${esc(s.type)})</option>`).join('');
-  return `<label class="server-pick">Server <select id="serverSelect">${options}</select></label>`;
+  return `<label class="server-pick"><span class="bar-word">Server</span> <select id="serverSelect">${options}</select></label>`;
 }
