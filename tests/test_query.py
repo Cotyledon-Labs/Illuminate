@@ -36,7 +36,8 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(params.parse_window({'hours': '2'}, 10_000), (10_000 - 7200, 10_000))
         self.assertEqual(params.parse_window({'hours': '99999'}, 0)[0], -720 * 3600)
         self.assertEqual(params.parse_window({'start': '5', 'end': '9'}, 0), (5, 9))
-        for bad in ({'start': '9', 'end': '5'}, {'hours': 'x'}, {'hours': 'nan'}, {'start': '0', 'end': str(40 * 86400)}):
+        self.assertEqual(params.parse_window({'start': '0', 'end': str(40 * 86400)}, 100), (0, 40 * 86400))
+        for bad in ({'start': '9', 'end': '5'}, {'hours': 'x'}, {'hours': 'nan'}, {'start': '0', 'end': '0'}):
             with self.assertRaises(query.BadRequest):
                 params.parse_window(bad, 100)
         self.assertEqual(params.parse_filters({'concurrent': '3'})['concurrent'], 3)

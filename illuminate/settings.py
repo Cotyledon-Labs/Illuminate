@@ -34,6 +34,14 @@ def _valid_keys(keys) -> bool:
         isinstance(k, str) and 0 < len(k) <= 200 for k in keys)
 
 
+def _valid_prices(prices) -> bool:
+    return isinstance(prices, dict) and all(
+        isinstance(model, str) and model and isinstance(rates, dict)
+        and set(rates) == {'input', 'cached', 'output'}
+        and all(is_number(v) and 0 <= v <= 1e9 for v in rates.values())
+        for model, rates in prices.items())
+
+
 def validate_change(data) -> tuple[float, str, str]:
     """(ts, key, value) of a change that a user adds to the settings log. Raises ValueError with a user-facing message."""
     if not isinstance(data, dict) or set(data) != {'ts', 'key', 'value'}:
@@ -60,6 +68,8 @@ def validate(data, current: dict) -> dict:
     if not isinstance(data, dict) or not data or set(data) - ALLOWED:
         raise ValueError('Unknown or empty settings')
     clean = dict(data)
+    if 'token_prices' in data and not _valid_prices(data['token_prices']):
+        raise ValueError('Each model needs nonnegative input, cached input and output prices')
     sensor = data.get('power_sensor')
     if sensor and sum(s['id'] == sensor for s in hwmon.power_sensors()) != 1:
         raise ValueError('Sensor unavailable or ambiguous')

@@ -117,13 +117,23 @@ def parse_readings(history: dict, since: float) -> list:
             for i, t in enumerate(history.get('t') or []) if is_number(t) and t > since]
 
 
-def parse_finished(history: dict, epoch: str) -> list:
-    finished = []
+def parse_finished(history: dict, epoch: str, previous: dict) -> list:
+    rows = []
     for r in history.get('requests', []):
         if not isinstance(r, dict) or not is_number(r.get('at')) or 'id' not in r:
             continue
         at = r['at'] / 1000 if r['at'] > 1e12 else r['at']
-        finished.append((epoch, str(r['id']), at, *(r.get(k) if is_number(r.get(k)) else None for k in db.REQUEST_NUMBERS)))
+        rows.append((at, str(r['id']), r))
+    if not rows:
+        return []
+    # An id can be reused. Only its first finish after the previous snapshot belongs to the observed run.
+    active = {str(r['id']): r for r in previous.get('requests', []) if 'id' in r}
+    finished = []
+    for at, rid, r in sorted(rows, key=lambda item: item[0]):
+        prior = active.pop(rid, None) if at >= previous.get('t', 0) else None
+        if prior and r.get('cached') is None and prior.get('prompt') == r.get('prompt'):
+            r = {**r, 'cached': prior.get('cached')}
+        finished.append((epoch, rid, at, *db.request_numbers(r)))
     return finished
 
 
@@ -287,7 +297,7 @@ class Collector:
         new = [r for key, r in current.items() if key not in self.seen]
         waits = {key: w for key, r in current.items() if (w := wait_s(r)) is not None}
         new_waits = [(key[1], waits[key]) for key in waits.keys() - self.timed]
-        finished = parse_finished(history, epoch)
+        finished = parse_finished(history, epoch, self.snapshot if self.cursor else {})
         if finished or new or new_waits or store:
             with self.db.connect() as c:
                 db.insert_requests(c, finished)

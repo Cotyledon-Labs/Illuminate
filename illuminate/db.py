@@ -8,6 +8,7 @@ import os
 import sqlite3
 
 from . import readings
+from .stats import is_number
 
 # `epoch` (the engine start) and request `id` are INT columns: SQLite keeps a value that reads as a number as a
 # number and any other text ('0-12', '<start>@<model>', 'unknown') as text. Readers turn both back into text.
@@ -16,7 +17,7 @@ from . import readings
 # Every server has its own file with these tables. The Radiance server's are in history.db with the host tables.
 SERVER_SCHEMA = '''
 CREATE TABLE IF NOT EXISTS requests(epoch INT, id INT, at REAL,
-    ttft REAL, tps REAL, pf REAL, ctx REAL, out REAL, prompt REAL, PRIMARY KEY(epoch, id, at));
+    ttft REAL, tps REAL, pf REAL, ctx REAL, out REAL, prompt REAL, cached REAL, model TEXT, PRIMARY KEY(epoch, id, at));
 -- With epoch, the default model's request count (query.Model) reads only the index.
 CREATE INDEX IF NOT EXISTS req_at_epoch ON requests(at, epoch);
 CREATE TABLE IF NOT EXISTS markers(ts REAL PRIMARY KEY, note TEXT);
@@ -72,18 +73,19 @@ MODEL_TABLES = (
 # They have no mix or histogram tables.
 SENSOR_SUFFIX = '_gpu'
 
-# A finished request is one row: epoch, id, at and these number columns (nothing else is kept).
+# Radiance identifies the model in the epoch. The other collectors store it separately when known.
 REQUEST_STATS = ('ttft', 'tps', 'pf', 'ctx', 'out')  # the ones the statistics table covers
-REQUEST_NUMBERS = REQUEST_STATS + ('prompt',)
+REQUEST_NUMBERS = REQUEST_STATS + ('prompt', 'cached')
 
 # Finished-request fields kept from the engine's history.
-FIELDS = ('at', 'ctx', 'id', 'out', 'pf', 'prompt', 'tps', 'ttft')
+FIELDS = ('at', 'ctx', 'id', 'out', 'pf', 'prompt', 'tps', 'ttft', 'cached')
 NO_EPOCH = ('unknown', 'None', '')
 
 SETTING_DEFAULTS = {
     'power_sensor': '',
     'cents_per_kwh': None,
     'historical_labels': {},
+    'token_prices': {},
     'estimate_board_w': 20,
     'estimate_other_w': 12.5,
     'estimate_efficiency_pct': 90,
@@ -109,6 +111,15 @@ class _ClosingConnection(sqlite3.Connection):
             self.close()
 
 
+def _upgrade_requests(c) -> None:
+    # Older rows have no cache split or separate model name. Leave both unknown.
+    columns = {r[1] for r in c.execute('PRAGMA table_info(requests)')}
+    if 'cached' not in columns:
+        c.execute('ALTER TABLE requests ADD COLUMN cached REAL')
+    if 'model' not in columns:
+        c.execute('ALTER TABLE requests ADD COLUMN model TEXT')
+
+
 def init(path: str) -> None:
     global _path
     _path = path
@@ -118,6 +129,7 @@ def init(path: str) -> None:
     with connect() as c:
         c.execute('PRAGMA journal_mode=WAL')
         c.executescript(SERVER_SCHEMA + HOST_SCHEMA)
+        _upgrade_requests(c)
         for table, sql in MODEL_TABLES:
             c.execute(sql.format(table))
         for table, sql in MODEL_TABLES[:5]:
@@ -131,6 +143,7 @@ def init_server(path: str) -> None:
     with sqlite3.connect(path, timeout=30) as c:
         c.execute('PRAGMA journal_mode=WAL')
         c.executescript(SERVER_SCHEMA)
+        _upgrade_requests(c)
         for table, sql in MODEL_TABLES:
             c.execute(sql.format(table))
     c.close()
@@ -196,10 +209,18 @@ class Kept:
             self._connection = None
 
 
-def insert_requests(c, rows) -> None:
+def request_numbers(row: dict) -> tuple:
+    numbers = {k: row[k] if is_number(row.get(k)) else None for k in REQUEST_NUMBERS}
+    cached, prompt = numbers['cached'], numbers['prompt']
+    if cached is not None and (prompt is None or not 0 <= cached <= prompt):
+        numbers['cached'] = None
+    return tuple(numbers.values())
+
+
+def insert_requests(c, rows, model: str | None = None) -> None:
     """Store finished requests, each (epoch, id, at, *REQUEST_NUMBERS). A repeat is ignored."""
-    c.executemany(f'INSERT OR IGNORE INTO requests(epoch, id, at, {", ".join(REQUEST_NUMBERS)}) '
-                  f'VALUES (?,?,?{",?" * len(REQUEST_NUMBERS)})', rows)
+    c.executemany(f'INSERT OR IGNORE INTO requests(epoch, id, at, {", ".join(REQUEST_NUMBERS)}, model) '
+                  f'VALUES (?,?,?{",?" * len(REQUEST_NUMBERS)},?)', ((*row, model) for row in rows))
 
 
 def fingerprint_key() -> bytes:
@@ -224,5 +245,12 @@ def setting(key: str):
 
 def save_settings(values: dict) -> None:
     with connect() as c:
+        if 'token_prices' in values:
+            # Other tabs can price different models from older snapshots.
+            c.execute('BEGIN IMMEDIATE')
+            row = c.execute("SELECT value FROM settings WHERE key='token_prices'").fetchone()
+            prices = json.loads(row[0]) if row else {}
+            prices.update(values['token_prices'])
+            values = dict(values, token_prices=prices)
         c.executemany('INSERT OR REPLACE INTO settings VALUES (?,?)',
                       [(k, json.dumps(v)) for k, v in values.items()])

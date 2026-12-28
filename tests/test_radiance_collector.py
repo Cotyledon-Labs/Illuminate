@@ -150,6 +150,20 @@ class CollectorTests(DbTest):
         self.assertEqual(self.live()['t'], now - 2)
         self.assertEqual(state.view('').live.value['interval'], 0.2)
 
+    def test_cache_uses_the_finished_count_or_the_last_observation_of_that_request(self):
+        now = self.now
+        collector = engine.Collector(cfg(), KEY)
+        self.reading(collector, 0, requests=[{'id': i, 'prompt': 80, 'cached': 40} for i in range(4)])
+        self.poll(collector, {'t': [now + 1], 'live': {'started_at': 'e'}, 'requests': [
+            {'id': 0, 'at': now + .5, 'prompt': 80},
+            {'id': 1, 'at': now + .5, 'prompt': 80, 'cached': 0},
+            {'id': 2, 'at': now - 1, 'prompt': 80},
+            {'id': 3, 'at': now + .5, 'prompt': 10},
+            {'id': 4, 'at': now + .5, 'prompt': 80, 'cached': -1},
+        ]}, now + 1)
+        self.assertEqual(self.sql('SELECT id, cached FROM requests ORDER BY id'),
+                         [(0, 40), (1, 0), (2, None), (3, None), (4, None)])
+
     def test_later_polls_ask_only_for_newer_readings_and_skip_repeats(self):
         now = self.now
         collector = engine.Collector(cfg(), KEY)

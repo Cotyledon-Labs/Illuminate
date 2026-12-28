@@ -4,8 +4,8 @@ import { comboHtml, mountCombo } from './combo.js';
 import { esc, fmt, timeText } from './format.js';
 
 // `settings` is '' or a JSON object {key: value as the server stores it (JSON text)}.
-export const DEFAULT_FILTERS = { mode: 'active', version: '', epoch: '', from: '', to: '', concurrent: '', workload: '', model: '', settings: '' };
-export const FILTER_TABS = ['Overview', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis'];
+export const DEFAULT_FILTERS = { mode: 'active', version: '', epoch: '', concurrent: '', workload: '', model: '', settings: '' };
+export const FILTER_TABS = ['Overview', 'Tokens', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis'];
 
 const opt = (value, text, current) => `<option value="${esc(value)}"${String(current) === String(value) ? ' selected' : ''}>${esc(text)}</option>`;
 
@@ -72,26 +72,26 @@ export function filtersHtml(data, f) {
   // A choice only with several models. The default is the model with the most requests in the range.
   const m = data.models || {};
   const several = (m.available || []).length > 1;
-  const models = several ? `<label>Model<select id="fModel">${opt('', `Most requests (${m.selected})`, f.model)}${
+  const tokens = data.tab === 'Tokens';
+  const sampleOnly = tokens ? ' hidden' : '';
+  const models = several ? `<label>Model<select id="fModel">${opt('', tokens ? 'All models' : `Most requests (${m.selected})`, f.model)}${
     m.available.map((name) => opt(name, name, f.model)).join('')}</select></label>` : '';
-  const shared = several ? ` · Model ${esc(m.selected)} · another model worked in ${esc(fmt(m.shared_pct, 1))}% of the range` : '';
+  const shared = several && !tokens ? ` · Model ${esc(m.selected)} · another model worked in ${esc(fmt(m.shared_pct, 1))}% of the range` : '';
   return `<div class="form-grid">
-  ${models}<label>Averaging<select id="fMode">${opt('active', 'Active only (skip idle zeros)', f.mode)}${opt('all', 'All samples', f.mode)}${opt('trimmed', 'Active, trim 5% outliers', f.mode)}</select></label>
+  ${models}<label${sampleOnly}>Averaging<select id="fMode">${opt('active', 'Active only (skip idle zeros)', f.mode)}${opt('all', 'All samples', f.mode)}${opt('trimmed', 'Active, trim 5% outliers', f.mode)}</select></label>
   <label>Engine version<select id="fVersion">${opt('', 'All', f.version)}${versions}</select></label>
   <label>Engine start<select id="fEpoch">${opt('', 'All', f.epoch)}${epochs}</select></label>
-  <label>From<input type="datetime-local" id="fFrom" value="${esc(f.from)}"></label>
-  <label>To<input type="datetime-local" id="fTo" value="${esc(f.to)}"></label>
-  <label>Running requests<input id="fConcurrent" type="number" min="0" max="256" value="${esc(f.concurrent)}" placeholder="any"></label>
-  <label>Workload<select id="fWorkload">${opt('', 'All', f.workload)}${opt('decode', 'Decode only', f.workload)}${opt('mixed', 'Decode + prefill', f.workload)}${opt('prefill', 'Prefill only', f.workload)}</select></label>
+  <label${sampleOnly}>Running requests<input id="fConcurrent" type="number" min="0" max="256" value="${esc(f.concurrent)}" placeholder="any"></label>
+  <label${sampleOnly}>Workload<select id="fWorkload">${opt('', 'All', f.workload)}${opt('decode', 'Decode only', f.workload)}${opt('mixed', 'Decode + prefill', f.workload)}${opt('prefill', 'Prefill only', f.workload)}</select></label>
 </div>
 ${settingsHtml(data.setting_options, f)}
 <div class="actions"><button class="primary" id="fApply">Apply</button><button id="fReset">Reset</button>
 <span class="muted">${a ? `Samples in range: active ${esc(fmt(a.active_pct, 1))}% · idle ${esc(fmt(a.idle_pct, 1))}% · unknown ${esc(fmt(a.unknown_pct, 1))}%` : ''}${shared}</span></div>
-<p class="muted">"Active only" leaves out zero throughput samples, so decode and prefill means show speed while working. Queue, memory and hardware metrics always include every sample. Version, start and setting filters also apply to finished requests. Wall power and CPU power charts ignore the filters. To see wall power per setting value, use the comparison on the Analysis tab.</p>`;
+<p class="muted">${tokens ? 'Token totals follow model, engine version, engine start and setting filters.' : '"Active only" leaves out zero throughput samples, so decode and prefill means show speed while working. Queue, memory and hardware metrics always include every sample. Version, start and setting filters also apply to finished requests. Wall power and CPU power charts ignore the filters. To see wall power per setting value, use the comparison on the Analysis tab.'}</p>`;
 }
 
 export function readFilters(root) {
   const v = (id) => root.querySelector('#' + id).value;
-  return { mode: v('fMode'), version: v('fVersion'), epoch: v('fEpoch'), from: v('fFrom'), to: v('fTo'), concurrent: v('fConcurrent'), workload: v('fWorkload'),
+  return { mode: v('fMode'), version: v('fVersion'), epoch: v('fEpoch'), concurrent: v('fConcurrent'), workload: v('fWorkload'),
     model: root.querySelector('#fModel')?.value ?? '', settings: root.querySelector('#fSettings')?.value ?? '' };
 }

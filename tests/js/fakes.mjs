@@ -2,6 +2,7 @@
 
 export class FakeContext {
   constructor() { this.calls = []; }
+  measureText(text) { return { width: 6 * text.length }; }
 }
 for (const name of ['clearRect', 'beginPath', 'moveTo', 'lineTo', 'stroke', 'fill', 'closePath', 'fillText', 'fillRect', 'setLineDash']) {
   FakeContext.prototype[name] = function (...args) { this.calls.push([name, ...args]); };

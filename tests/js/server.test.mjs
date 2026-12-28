@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { selectorHtml, tabsFor } from '../../illuminate/web/js/server.js';
 
-const ALL = ['Overview', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis', 'Settings'];
+const ALL = ['Overview', 'Tokens', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis', 'Settings'];
 
 test('the dropdown appears for two or more servers and marks the selected one', () => {
   assert.equal(selectorHtml([], 'a'), '');
@@ -21,7 +21,7 @@ test('every server shows the tabs that its capabilities can fill', () => {
   assert.deepEqual(tabsFor(ALL, full), ALL);
   assert.deepEqual(tabsFor(ALL, { ...full, capabilities: ['models'] }), ['Overview', 'Hardware', 'Analysis', 'Settings']);
   assert.deepEqual(tabsFor(ALL, { ...full, capabilities: ['samples', 'requests'] }),
-    ['Overview', 'Requests', 'Performance', 'Hardware', 'Analysis', 'Settings']);
+    ['Overview', 'Tokens', 'Requests', 'Performance', 'Hardware', 'Analysis', 'Settings']);
   assert.ok(tabsFor(ALL, { ...full, capabilities: ['experts'] }).includes('Memory'));
 });
 

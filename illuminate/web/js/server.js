@@ -3,7 +3,7 @@
 import { esc } from './format.js';
 
 // A tab needs one of these capabilities. Overview, Analysis and Settings always show.
-const NEEDS = { Performance: ['samples'], Requests: ['requests'], Memory: ['kv', 'experts'] };
+const NEEDS = { Performance: ['samples'], Tokens: ['requests'], Requests: ['requests'], Memory: ['kv', 'experts'] };
 
 // The tabs to show for the selected server. `all` is the full tab list.
 // Before the first probe answers (no capabilities yet) every tab shows, so the page never starts empty.

@@ -116,6 +116,8 @@ test('requests: the table shows the server page; plots and tables', () => {
     request_page: { page: 1, pages: 3, size: 50, total: 121 }, request_ttft_counts: [1, 0, 0, 0, 0, 0, 0, 0, 0],
     request_points: [[1000, 100, 0.3], [2000, 120, null]], request_plot: { max: 2000, version: '2.8.0', count: 2 } };
   const html = requests.render(d, { ui: { requests: ui }, query: 'tab=Requests&hours=1' });
+  const all = requests.finishedTable({ ...d, models: { selected: 'model & 2' } }, ui, 'tab=Requests&all=true');
+  assert.ok(all.includes('all=true&amp;model=model+%26+2'));
   assert.match(html, /href="\/export\?tab=Requests&amp;hours=1"/);
   assert.doesNotMatch(html, /Dot color/);  // the histogram beside the scatter already shows the colors
   assert.match(html, /Page 2 of 3/);

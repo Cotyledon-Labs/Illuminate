@@ -200,6 +200,12 @@ class ReadingTests(unittest.TestCase):
 
 
 class SlotTests(unittest.TestCase):
+    def test_unreported_cache_is_unknown(self):
+        slots = polling.Slots()
+        slots.update([slot(0, 'decode', 10, None, 1)], 1)
+        _, finished = slots.update([slot(0)], 2)
+        self.assertIsNone(finished[0]['cached'])
+
     def test_a_request_runs_then_finishes_when_its_slot_turns_idle(self):
         slots = polling.Slots()
         running, finished = slots.update([slot(0, 'busy', 100, 20, 0), slot(1)], 10)
@@ -251,7 +257,7 @@ class RowTests(unittest.TestCase):
             {'id': 'b', 'at': 100_000_000_000_000, 'prompt': 1},  # milliseconds
             {'at': 1.0}, {'id': 'c'}, 'junk'], 'e')
         self.assertEqual([r[:3] for r in rows], [('e', 'a', 100.0), ('e', 'b', 100_000_000_000.0)])
-        self.assertEqual(rows[0][3:], (.5, 20, None, 15, 5, 10))  # ttft, tps, pf, ctx, out, prompt
+        self.assertEqual(rows[0][3:], (.5, 20, None, 15, 5, 10, None))  # ttft, tps, pf, ctx, out, prompt, cached
         self.assertEqual(starts, [('e', 'a', 100.0, 96.0)])
 
 
@@ -332,7 +338,7 @@ class CollectorTests(Tmp):
         self.polls(c, *[dict(s) for s in c.server.snaps])
         c.held.write(t + 3)
         self.assertEqual(self.sql('SELECT ts, decode FROM engine_1s ORDER BY ts'), [(t, None), (t + 1, 100), (t + 2, 100)])
-        self.assertEqual(self.sql('SELECT id, out FROM requests'), [('0-1', 9)])
+        self.assertEqual(self.sql('SELECT id, out, cached FROM requests'), [('0-1', 9, 0)])
         self.assertEqual(self.sql('SELECT epoch, version FROM engine_meta'), [(1000, 'v1')])
         self.assertEqual(self.sql('SELECT source, key, value FROM settings_log'), [('server', 'props.n_ctx', '4096')])
         self.assertEqual(self.sql('SELECT model, suffix FROM models'), [('srv', '')])
@@ -375,6 +381,14 @@ class CollectorTests(Tmp):
                 snap(t + 1, slots=[slot(0)], requests=[])]
         self.polls(c, *rows)
         self.assertEqual(self.sql('SELECT id FROM requests'), [('r1',)])
+
+    def test_finished_requests_keep_cache_and_only_unambiguous_model_names(self):
+        t = 1_800_000_000
+        first = {'id': 1, 'at': t, 'prompt': 50, 'cached': 25}
+        second = {'id': 2, 'at': t + 1, 'prompt': 50, 'cached': 51}
+        self.polls(self.collector([]), snap(t, models=[{'id': 'one'}], requests=[first]),
+                   snap(t + 1, models=[{'id': 'one'}, {'id': 'two'}], requests=[first, second]))
+        self.assertEqual(self.sql('SELECT model, cached FROM requests ORDER BY at'), [('one', 25), (None, None)])
 
     def test_a_failed_poll_is_reported_and_the_running_rows_leave_after_a_while(self):
         t = 1_800_000_000

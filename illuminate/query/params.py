@@ -6,10 +6,9 @@ import math
 
 from .. import db
 
-TABS = ('Overview', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis', 'Settings')
+TABS = ('Overview', 'Tokens', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis', 'Settings')
 MODES = ('active', 'all', 'trimmed')
 WORKLOADS = ('', 'decode', 'mixed', 'prefill')
-MAX_RANGE_S = 31 * 86400
 # The Requests tab pages through every request in the range, the server running the (costly) per-request context
 # only for the rows of one page. The plots read compact numbers of the newest `request_plot_max` requests (a
 # setting), of the current engine version unless a version or engine start is chosen.
@@ -43,8 +42,8 @@ def parse_window(params: dict, now: float) -> tuple[float, float]:
     hours = min(720, max(1 / 60, number(params, 'hours', 1)))
     end = number(params, 'end', now)
     start = number(params, 'start', end - hours * 3600)
-    if not start < end or end - start > MAX_RANGE_S:
-        raise BadRequest('start must be before end and the range at most 31 days')
+    if not start < end <= 1e10 or ('start' in params and start < 0):
+        raise BadRequest('Choose a start before the end, from 1970 onwards')
     return start, end
 
 
