@@ -74,6 +74,13 @@ const setAttribute = (node, name, value) => { if (node.getAttribute(name) !== va
 let revealed = '';
 const revealTab = () => $('tabs').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
+// Below 1240 px (style.css) the tabs are the last row. Keyboard focus follows the page's order, so they move there too.
+function placeTabs(oneLine) {
+  const nav = $('tabs').parentElement;
+  if (oneLine) document.querySelector('.brand').after(nav);
+  else document.querySelector('.topbar').append(nav);
+}
+
 function renderNav() {
   const label = rangeText(state.range);
   document.title = pageTitle(state.tab, label);
@@ -323,6 +330,9 @@ async function refreshServers() {
 }
 
 async function init() {
+  const oneLine = window.matchMedia('(min-width: 1240px)');
+  oneLine.onchange = () => placeTabs(oneLine.matches);
+  placeTabs(oneLine.matches);
   readHash();
   await loadServers();
   renderNav();
