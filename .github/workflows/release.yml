@@ -1,14 +1,15 @@
 name: Release
 
-# Tests dev, moves main to the tested commit, tags it and makes a GitHub release. Nothing else can change main.
-# It runs from dev, so $GITHUB_SHA is the commit to release. See docs/releasing.md.
+# Raises the version, tests that commit, moves dev and main to it, tags it and makes a GitHub release.
+# Nothing else can change main. See docs/releasing.md.
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: The version to release, as in illuminate/__init__.py (for example 1.0.0)
+      part:
+        description: The part of the version to raise
         required: true
-        type: string
+        type: choice
+        options: [patch, minor, major]
 
 permissions:
   contents: read
@@ -17,34 +18,48 @@ concurrency:
   group: release
 
 jobs:
-  check:
-    name: Check the version
+  version:
+    name: Raise the version
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write # for the temporary branch; the rules keep this token out of dev and main
+    outputs:
+      tag: ${{ steps.commit.outputs.tag }}
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - env:
-          WANTED: ${{ inputs.version }}
+      - id: commit
+        env:
+          PART: ${{ inputs.part }}
         run: |
           [ "$GITHUB_REF" = refs/heads/dev ] || { echo "::error::Run this from dev, not from $GITHUB_REF."; exit 1; }
-          version=$(python3 scripts/release.py version)
-          [ "$WANTED" = "$version" ] || { echo "::error::dev holds version $version, not $WANTED. Merge a version change first."; exit 1; }
-          tags=$(git ls-remote --tags origin "refs/tags/v$version")
-          [ -z "$tags" ] || { echo "::error::v$version is released already."; exit 1; }
           git merge-base --is-ancestor origin/main HEAD || { echo "::error::main holds commits that dev does not have."; exit 1; }
+          tag=v$(python3 scripts/release.py bump "$PART")
+          tags=$(git ls-remote --tags origin "refs/tags/$tag")
+          [ -z "$tags" ] || { echo "::error::$tag is released already."; exit 1; }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -a -m "chore: set the version to ${tag#v}"
+          # --force replaces the branch of a run that was cancelled.
+          git push --force origin "HEAD:refs/heads/release/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Release $tag" >> "$GITHUB_STEP_SUMMARY"
 
   tests:
     name: Full run
-    needs: check
+    needs: version
     uses: ./.github/workflows/ci.yml
     with:
       full: true
+      ref: ${{ needs.version.outputs.sha }}
 
   release:
-    name: Move main and release
-    needs: tests
+    name: Release ${{ needs.version.outputs.tag }}
+    needs: [version, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release # holds PROMOTE_KEY, for runs from dev only
@@ -52,18 +67,35 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: v${{ inputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      SHA: ${{ needs.version.outputs.sha }}
     steps:
-      # The rules for main let only a deploy key push.
+      # The rules for dev and main let only a deploy key push.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.version.outputs.sha }}
           fetch-depth: 0
           ssh-key: ${{ secrets.PROMOTE_KEY }}
-      - run: git push origin "$GITHUB_SHA:refs/heads/main"
-      - run: gh release create "$TAG" --target "$GITHUB_SHA" --title "Illuminate $TAG" --generate-notes
+      # Both branches move, or neither does. The push fails if dev changed after the run started.
+      - run: git push --atomic origin "$SHA:refs/heads/dev" "$SHA:refs/heads/main"
+      - run: gh release create "$TAG" --target "$SHA" --title "Illuminate $TAG" --generate-notes
       - name: Clone the tag and set it up
         run: |
           mkdir -p "$HOME/illuminate-data"
           echo '[{"id": "llama", "type": "llamacpp", "url": "http://127.0.0.1:9931"}]' > "$HOME/illuminate-data/servers.json"
           git clone --branch "$TAG" "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/Illuminate"
           "$RUNNER_TEMP/Illuminate/setup.sh" --no-start
+
+  cleanup:
+    name: Delete the temporary branch
+    if: always() && needs.version.outputs.tag
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release/$TAG"

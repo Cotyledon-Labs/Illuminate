@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The version of the project.
 
-    scripts/release.py version       print the version; fail if the files that hold it differ
-    scripts/release.py bump X.Y.Z    write a new version to those files
+    scripts/release.py version                   print the version; fail if the files that hold it differ
+    scripts/release.py bump major|minor|patch    raise the version in those files, and print the new one
 """
 import os
 import re
@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # file -> the line that holds the version, as (before, after)
 VERSION_LINES = {'illuminate/__init__.py': ("VERSION = '", "'"), 'pyproject.toml': ('version = "', '"'),
                  'compose.yaml': ('    image: illuminate:', '')}
+PARTS = ('major', 'minor', 'patch')
 
 
 def read(root: str, name: str) -> str:
@@ -48,18 +49,23 @@ def version(root: str) -> str:
     return found[name]
 
 
-def bump(root: str, new: str) -> None:
-    if not re.fullmatch(r'\d+\.\d+\.\d+', new):
-        sys.exit(f'not a version like 1.2.3: {new!r}')
+def bump(root: str, part: str) -> str:
+    old = version(root)
+    if not re.fullmatch(r'\d+\.\d+\.\d+', old):
+        sys.exit(f'not a version like 1.2.3: {old!r}')
+    numbers = [int(n) for n in old.split('.')]
+    i = PARTS.index(part)
+    new = '.'.join(map(str, numbers[:i] + [numbers[i] + 1] + [0] * (2 - i)))
     for name, (before, after) in VERSION_LINES.items():
         write(root, name, replace_once(read(root, name), line_pattern(name), before + new + after, name))
+    return new
 
 
 def main(argv: list) -> None:
     if argv == ['version']:
         print(version(ROOT))
-    elif len(argv) == 2 and argv[0] == 'bump':
-        bump(ROOT, argv[1])
+    elif len(argv) == 2 and argv[0] == 'bump' and argv[1] in PARTS:
+        print(bump(ROOT, argv[1]))
     else:
         sys.exit(__doc__)
 

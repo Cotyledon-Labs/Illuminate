@@ -6,7 +6,8 @@
 		"ref_name": { "include": ["refs/heads/dev"], "exclude": [] }
 	},
 	"bypass_actors": [
-		{ "actor_id": null, "actor_type": "OrganizationAdmin", "bypass_mode": "exempt" }
+		{ "actor_id": null, "actor_type": "OrganizationAdmin", "bypass_mode": "exempt" },
+		{ "actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always" }
 	],
 	"rules": [
 		{
