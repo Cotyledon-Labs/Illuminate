@@ -143,11 +143,11 @@ class HttpTests(DeviceTest):
         def drip(listener, head):
             while True:
                 try:
-                    client = listener.accept()[0]
-                    client.sendall(head)
-                    while True:
-                        client.sendall(b' ')
-                        time.sleep(.02)
+                    with listener.accept()[0] as client:
+                        client.sendall(head)
+                        while True:
+                            client.sendall(b' ')
+                            time.sleep(.02)
                 except OSError:
                     if listener.fileno() < 0:
                         return
@@ -348,7 +348,9 @@ class SamplerTests(DbTest):
         meter = reader.Reader()
         sampler = power.HardwareSampler(fake.root, meter)
         values = {**chosen(), 'estimate_efficiency_mode': 'fixed', 'estimate_efficiency_pct': 100}
-        with patch.object(power.gpus_mod, 'cached', return_value=[]):
+        # Without activity the modeled parts have fixed watts, whatever computer runs the test.
+        with patch.object(power.gpus_mod, 'cached', return_value=[]), \
+                patch.object(power.activity_mod, 'component_activity', return_value=({}, {})):
             waiting = sampler.sample(95, values)
             self.assertIsNone(waiting['ac_w'])
             self.assertIn('Waiting', state.status['power_error'])
