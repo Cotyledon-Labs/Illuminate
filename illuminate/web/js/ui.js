@@ -118,9 +118,15 @@ export function kvTable(value, { raw = true, empty = 'Not reported', hideZero = 
     (raw ? details('Raw JSON', `<pre>${esc(JSON.stringify(value, null, 2))}</pre>`, 'raw-' + Object.keys(Object(value)).sort().join(',')) : '');
 }
 
+// Input tokens split into new and cached. `known` is the input with cache data: the rest is neither.
+export function inputSplit(t) {
+  const known = t.input - t.unknown;
+  return { known, fresh: known - t.cached, reuse: known ? 100 * t.cached / known : 0, mark: t.estimated_input ? '≈' : '' };
+}
+
 export function tiles(items) {
-  return `<div class="tiles">${items.map(({ label: l, value, unit = '', sub = '', tone = '' }) =>
-    `<div class="tile ${esc(tone)}"><span class="tile-label">${esc(l)}</span><span class="tile-value" style="--chars:${String(value).length}">${esc(value)}<small>${esc(unit)}</small></span>${sub ? `<span class="tile-sub">${esc(sub)}</span>` : ''}</div>`).join('')}</div>`;
+  return `<div class="tiles">${items.map(({ label: l, value, unit = '', sub = '', tone = '', swatch = '' }) =>
+    `<div class="tile ${esc(tone)}"><span class="tile-label">${swatch ? `<i class="sw ${esc(swatch)}"></i>` : ''}${esc(l)}</span><span class="tile-value" style="--chars:${String(value).length}">${esc(value)}<small>${esc(unit)}</small></span>${sub ? `<span class="tile-sub">${esc(sub)}</span>` : ''}</div>`).join('')}</div>`;
 }
 
 export function chartGrid(data, keys, overlayKeys = []) {

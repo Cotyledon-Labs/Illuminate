@@ -45,7 +45,24 @@ test('cached input is charged once and unknown cache uses the normal input rate'
   assert.ok(!html.includes('<test>'));
   assert.doesNotMatch(html, /Unknown cache|Cache unknown/);
   assert.match(render({ ...data, token_prices: { '<test>': { ...rates, cached: 0, input: 0, output: 0.001 } } }), /&lt;\$0.01/);
-  assert.match(overview.render(data), /Input tokens.*Output tokens/s);
+  assert.match(overview.render(data), /New input <b>≈749,000<.*Cached input <b>≈250,000<\/b> \(25%\).*Unclassified input <b>1,000<.*Output tokens/s);
+});
+
+test('input shows as new and cached, and unclassified input is never counted as new', () => {
+  const real = { count: 364, input: 24683817, cached: 23452992, unknown: 0, output: 261016, missing: 0, estimated: 0, estimated_input: 0 };
+  const page = (t) => ({ ...data, tokens: { ...t, models: { m: t }, minutes: { 0: t.output } } });
+  const html = render(page(real));
+  assert.match(html, /New input<\/span><span[^>]*>1,230,825<.*?3,381 per request/s);
+  assert.match(html, /Cached input<\/span><span[^>]*>23,452,992<.*?95% of input/s);
+  assert.match(html, /<td>24,683,817<\/td>\s*<td>1,230,825<\/td>\s*<td>23,452,992<\/td>/);
+  assert.doesNotMatch(html + overview.render(page(real)), /≈|nclassified input|>Input tokens/);
+  assert.match(render(data), /≈749,000<.*?1,000 more unclassified.*?25% of classified input/s);
+  // Without any cache data the input stays whole.
+  const blind = page({ ...real, cached: 0, unknown: real.input });
+  assert.match(render(blind), /Input tokens<\/span><span[^>]*>24,683,817</);
+  assert.match(render(blind), /<td>24,683,817<\/td>\s*<td>—<\/td>\s*<td>—<\/td>/);
+  assert.match(overview.render(blind), /Input tokens <b>24,683,817</);
+  assert.doesNotMatch(render(blind), /tile-label">(<i[^>]*><\/i>)?New input/);
 });
 
 test('partial data, no pricing and zero usage stay distinct', () => {

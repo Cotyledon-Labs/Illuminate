@@ -56,7 +56,7 @@ The images show parts of each tab, from one host with a Radiance server and two 
 
 ### Overview
 
-The tiles show the latest values. The totals below them count input and output tokens for requests that finished in the selected range. Each running request has a bar for its cached prompt, new prompt and output tokens.
+The tiles show the latest values. The totals below them count new input, cached input and output tokens for requests that finished in the selected range. Cached input is the part of the prompts that the server reused, so it did not compute it again. Input without cache data shows as unclassified. Each running request has a bar for its cached prompt, new prompt and output tokens.
 
 ![Overview tab: tiles and the bars of three running requests](images/overview.png)
 
@@ -83,6 +83,8 @@ The average and the busiest figure above the bars follow the same choice. For ex
 **Peak hour** and **Peak weekday** show which hour of the day and day of the week had the most output across the range.
 
 To estimate API cost, open **Set prices** under the model. Enter US dollars per million tokens for new input, cached input and output. Select **Save prices**. Illuminate uses these rates for the model's entire history across servers. It leaves unpriced models out of the estimate.
+
+The tiles split the input into new and cached tokens. A "≈" marks a split that includes estimates. If no request has cache data, one tile shows all input.
 
 **Cache reuse** compares cached and new input where Illuminate can tell them apart. Expand the coverage line to see how much input has measurements or estimates. For older Radiance requests, Illuminate first estimates reuse from prefill speed and time. Otherwise it uses the model's cumulative hit rate from the minute the request finished, when available.
 
