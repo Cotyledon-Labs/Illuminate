@@ -6,7 +6,7 @@ It reads Radiance (confirmed), llama.cpp, Ollama, Strata and Basalt (untested, s
 
 **Know what changed, and what it did to your speed.** Illuminate logs the engine version, the models and every setting that can affect speed or power. Examples are the command line, the configuration file, GPU power caps and the CPU governor. Pick any one and compare speed, wall power and tokens per joule for each value it held.
 
-![Overview tab: tiles for decode, prefill, running requests, KV cache, wall power and uptime, above the bars of three running requests](docs/images/overview.png)
+![Overview tab: tiles for decode, prefill, running requests, KV cache, wall power and uptime, above the token totals and the bars of four running requests](docs/images/overview.png)
 
 ## Features
 
@@ -26,11 +26,11 @@ It reads Radiance (confirmed), llama.cpp, Ollama, Strata and Basalt (untested, s
 
 ## Screenshots
 
-These come from one host with a Radiance server and two Radeon AI PRO R9700 cards, over a 7-day range. The guide shows [every tab](docs/guide.md#dashboard-tabs).
+These come from one host with a Radiance server and two Radeon AI PRO R9700 cards. Most cover one hour. "Compare one setting" and "Settings log" cover 30 days. The guide shows [every tab](docs/guide.md#dashboard-tabs).
 
-**Compare one setting:** speed, wall power and tokens per joule for each value. Here the setting is the engine version. Tokens per joule counts only the time when the engine worked.
+**Compare one setting:** speed, wall power and tokens per joule for each value. Here the setting is the start time of the engine, so each row is one run of it. Tokens per joule counts only the time when the engine worked. A "≈" marks a value that uses the power estimate, from the time before this host had a power meter.
 
-![Analysis tab: the Compare one setting table for engine versions 2.8.0 and 2.11.0, with working time, speed, working and idle power, output tokens and tokens per joule](docs/images/compare.png)
+![Analysis tab: the Compare one setting table for four engine starts, with working time, speed, working and idle power, output tokens and tokens per joule](docs/images/compare.png)
 
 **Performance:** speed over time, with the number of running requests.
 
@@ -69,10 +69,10 @@ You need Linux, Git, Docker with the Compose plugin, and the address of each ser
 2. Answer the questions: the type, URL and name of each server, and its key if it needs one.
 3. Open the address that the script prints. It is the address of the host on your network, with port 8001.
 
-This installs the newest version. To stay on one version, clone its tag, for example `v1.0.0`:
+This installs the newest version. To stay on one version, clone its tag, for example `v1.1.0`:
 
 ```sh
-git clone --branch v1.0.0 https://github.com/Cotyledon-Labs/Illuminate.git && Illuminate/setup.sh
+git clone --branch v1.1.0 https://github.com/Cotyledon-Labs/Illuminate.git && Illuminate/setup.sh
 ```
 
 The [releases page](https://github.com/Cotyledon-Labs/Illuminate/releases) lists the versions and what changed in each.

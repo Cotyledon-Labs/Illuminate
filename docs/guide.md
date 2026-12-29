@@ -52,19 +52,19 @@ It has no dependencies beyond Python 3.9 or later (standard library only) and a 
 
 The top bar holds the tabs, the time range button, **Filters**, the server menu and the status. The server menu shows with two or more servers. In a narrow window, the tabs move to their own line and can scroll sideways. A small status shows only its dot. Point at the dot to read the text.
 
-The images show parts of each tab, from one host with a Radiance server and two GPUs. The range is 7 days. Each section links to an image of the full page.
+The images show parts of each tab, from one host with a Radiance server and two GPUs. The Tokens and Analysis images cover 30 days, and the others cover one hour. Each section links to an image of the full page.
 
 ### Overview
 
 The tiles show the latest values. The totals below them count new input, cached input and output tokens for requests that finished in the selected range. Cached input is the part of the prompts that the server reused, so it did not compute it again. Input without cache data shows as unclassified. Each running request has a bar for its cached prompt, new prompt and output tokens.
 
-![Overview tab: tiles and the bars of three running requests](images/overview.png)
+![Overview tab: tiles, token totals and the bars of four running requests](images/overview.png)
 
-The "System power" card splits the estimated wall power by component. It also shows the energy used and its cost.
+The "System power" card splits the wall power by component. Here a smart plug measures the wall power. Without a meter, the card shows an estimate. It also shows the energy used and its cost.
 
-![System power card: 623 W at the wall, split into CPU, two GPUs, motherboard and other parts](images/power.png)
+![System power card: 444 W measured at the wall, split into CPU, two GPUs and everything else](images/power.png)
 
-[Full Overview page](screenshots/Illuminate%20-%20Overview%20-%207d.png)
+[Full Overview page](screenshots/Illuminate%20-%20Overview%20-%201h.png)
 
 ### Tokens
 
@@ -90,13 +90,17 @@ The tiles split the input into new and cached tokens. A "≈" marks a split that
 
 API estimates use these cache estimates and charge unclassified tokens at the new input price. If a request lacks an input or output count, the totals include only the reported tokens.
 
+![Tokens tab: token and cost tiles, output charts, cache reuse and the table by model](images/tokens.png)
+
+[Full Tokens page](screenshots/Illuminate%20-%20Tokens%20-%2030d.png)
+
 ### Requests
 
 This tab shows decode speed by context length, time to first token, and statistics for the finished requests. The table of finished requests and its CSV download are further down the page.
 
 ![Requests tab: scatter chart, first-token histogram and statistics table](images/requests.png)
 
-[Full Requests page](screenshots/Illuminate%20-%20Requests%20-%207d.png)
+[Full Requests page](screenshots/Illuminate%20-%20Requests%20-%201h.png)
 
 ### Performance
 
@@ -110,7 +114,7 @@ A dashed vertical line in a chart marks an engine start. Orange is an upgrade, c
 
 ![Throughput by running requests: mean, P95 and peak speed for 1 to 6 running requests](images/throughput.png)
 
-[Full Performance page](screenshots/Illuminate%20-%20Performance%20-%207d.png)
+[Full Performance page](screenshots/Illuminate%20-%20Performance%20-%201h.png)
 
 ### Memory
 
@@ -118,7 +122,7 @@ This tab charts KV cache use. For a mixture-of-experts model, it also shows how 
 
 ![Memory tab: expert residency by layer and the expert tier map](images/memory.png)
 
-[Full Memory page](screenshots/Illuminate%20-%20Memory%20-%207d.png)
+[Full Memory page](screenshots/Illuminate%20-%20Memory%20-%201h.png)
 
 ### Hardware
 
@@ -126,7 +130,7 @@ Each GPU sensor has a chart with one line per card. The interconnect rates, CPU 
 
 ![Hardware tab: board power and three temperature charts for two GPUs](images/hardware.png)
 
-[Full Hardware page](screenshots/Illuminate%20-%20Hardware%20-%207d.png)
+[Full Hardware page](screenshots/Illuminate%20-%20Hardware%20-%201h.png)
 
 ### Analysis
 
@@ -134,19 +138,19 @@ This tab compares speed by engine version and by the values of one setting. It a
 
 "Compare one setting" has one row for each value that the setting held in the range. Wall power has one column for the time when the engine worked and one for idle time. Tokens per joule counts only the working time. Time from before you chose a power meter uses the estimate, and a "≈" marks those values when the table holds both. The estimate can be some watts off, so compare a marked value with a measured one carefully. Different loads still affect it, because several requests at once usually use energy better than one. To compare at equal load, set the concurrency filter and compare speed and working power. Tokens per joule is then empty, because one request can run at several levels.
 
-![Analysis tab: the Compare one setting table for two engine versions](images/compare.png)
+![Analysis tab: the Compare one setting table for four engine starts](images/compare.png)
 
 "Settings changes" lists each logged change, newest first.
 
 ![Analysis tab: the Settings changes table](images/settings-log.png)
 
-[Full Analysis page](screenshots/Illuminate%20-%20Analysis%20-%207d.png)
+[Full Analysis page](screenshots/Illuminate%20-%20Analysis%20-%2030d.png)
 
 ### Settings
 
 This tab shows the state of each collector and holds the power and chart settings.
 
-![Settings tab: collector status, engine, system power and chart ranges](images/settings.png)
+![Settings tab: collector status, engine, system power from a smart plug and chart ranges](images/settings.png)
 
 [Full Settings page](screenshots/Illuminate%20-%20Settings.png)
 
