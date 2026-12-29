@@ -329,9 +329,9 @@ A smart plug that feeds the whole computer can give the wall power. Illuminate a
 
 A meter name follows the same rules as a server name. See [Names on your network](#names-on-your-network). If the name does not work, enter the IP address and reserve it in your router.
 
-From then on the meter's reading is the wall power. If the meter does not answer, the wall power is empty for that time. Illuminate does not fill the gap with the estimate.
+From then on the meter's reading is the wall power. If the meter does not answer, the wall power is empty for that time. Illuminate does not fill the gap with the estimate. While a meter is selected, Illuminate makes no estimate, and the Settings tab hides its inputs.
 
-With a total energy field, the System power card shows three figures for the selected range: the meter's own counter, the sum of its readings, and the estimate. All three cover the same seconds, so you can see how far the estimate is off. The comparison starts when you add the meter. It never changes older history. It skips the time when Illuminate or the meter was off, and it starts again when the counter resets.
+With a total energy field, the System power card shows two figures for the selected range: the meter's own counter and the sum of its readings. Both cover the same seconds, so a difference shows that Illuminate misses readings. The comparison starts when you add the meter. It never changes older history. It skips the time when Illuminate or the meter was off, and it starts again when the counter resets.
 
 Illuminate stores the password or token without encryption in `history.db`. It never sends it to the page, and it does not reuse it for another address. Anyone who can open the dashboard can make Illuminate request a URL with **Test connection** and read a JSON reply. Set a [login](#login) if you do not trust everyone on the network.
 
@@ -416,6 +416,6 @@ npm run coverage
 - Illuminate is built to run on the same host as its servers. A server on another machine gives only the readings that come over HTTP.
 - What a tab shows depends on what the server reports. For example, llama.cpp needs `--metrics` for rates and queue depth, and only Radiance and Basalt report KV cache use. Ollama reports only its models and the memory each holds, so most of its tabs stay hidden.
 - Rates for the servers other than Radiance are averages between two polls (0.5 seconds by default). A finished request that Illuminate sees from a slot has a time to first token only if a poll caught the first token. Its speed counts only the tokens after that poll, and a request seen once has no speed.
-- The wall power estimate models the motherboard, RAM, NVMe, network and fans. Without a power meter, Illuminate measures only CPU and GPU power.
+- The wall power estimate models the motherboard, RAM, NVMe, network and fans. Without a power meter, Illuminate measures only CPU and GPU power. The default watts come from one server with a wall meter, so another computer can differ. Change them in the Settings tab. New defaults apply to new samples only.
 - Support for Shelly plugs follows Shelly's API documentation. It is not tested on a real plug yet.
 - With several Radiance models, the tiles use the primary model only. Wall power and CPU power are host totals.

@@ -2,7 +2,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from illuminate import db, power, state
+from illuminate import db, power, sensors, state
 from tests.helpers import DbTest, FakeSys, Stop
 
 SETTINGS = dict(db.SETTING_DEFAULTS)
@@ -11,7 +11,7 @@ SETTINGS = dict(db.SETTING_DEFAULTS)
 class ModelTests(unittest.TestCase):
     def test_component_model_interpolates_and_flags_missing(self):
         values = power.component_power_model({'ram': .75, 'nvme': .5, 'network': 1, 'fans': 0}, 20)
-        self.assertAlmostEqual(values['ram'], 15.75)
+        self.assertAlmostEqual(values['ram'], 3.375)
         self.assertAlmostEqual(values['nvme'], 4.25)
         self.assertAlmostEqual(values['network'], 4.8)
         self.assertAlmostEqual(values['fans'], 2.6)
@@ -89,9 +89,9 @@ class SamplerTests(DbTest):
         with open(self.package + '/energy_uj', 'w') as f:
             f.write('11000000')
         second = sampler.sample(105, SETTINGS)
-        # 2 W CPU + 300 W GPUs + 20 W board + 15.75 RAM + 0.75 NVMe + 4.15 network + 3.6 fans
-        self.assertAlmostEqual(second['dc_w'], 346.25)
-        self.assertAlmostEqual(second['ac_w'], 346.25 / (power.rm1000x_efficiency(346.25) / 100))
+        # 2 W CPU + 300 W GPUs + 5 W board + 3.375 RAM + 0.75 NVMe + 4.15 network + 3.6 fans
+        self.assertAlmostEqual(second['dc_w'], 318.875)
+        self.assertAlmostEqual(second['ac_w'], 318.875 / (power.rm1000x_efficiency(318.875) / 100))
         self.assertEqual(second['components']['issues'], [])
         rows = self.sql('SELECT cpu_w, ts, dc_w FROM estimate ORDER BY ts')
         self.assertIsNone(rows[0][2])
@@ -123,11 +123,45 @@ class SamplerTests(DbTest):
         self.assertIsNone(missing['ac_w'])
         self.assertIn('power meter has no reading', ' '.join(missing['components']['issues']))
 
-    def test_meter_below_cpu_and_gpus_leaves_no_rest(self):
-        other, issues = power.meter_rest(100, 50, [{'device': 'a', 'watts': 80}])
-        self.assertIsNone(other)
-        self.assertIn('less than the CPU and GPUs', issues[0])
+    def test_meter_rest_is_what_the_cpu_and_gpus_do_not_explain(self):
+        self.assertEqual(power.meter_rest(200, 50, [{'device': 'a', 'watts': 80}]), (70, []))
         self.assertEqual(power.meter_rest(200, None, []), (None, []))
+        self.assertIn('no reading', power.meter_rest(None, 50, [])[1][0])
+
+    def test_a_low_meter_warns_only_when_it_stays_low(self):
+        sampler = power.HardwareSampler(self.sys.root)
+        sensor = next(s['id'] for s in power.hwmon.power_sensors(self.sys.root) if s['driver'] == 'psu')
+
+        def tick(now, meter):
+            self.sys.hwmon(5, 'psu', power1_input=meter * 10**6)
+            with patch.object(power.powercap, 'cpu_package_watts', return_value=50):  # with 300 W of GPUs
+                parts = sampler.sample(now, {**SETTINGS, 'power_sensor': sensor})['components']
+            return self.sql(f'SELECT other_w FROM estimate WHERE ts={now}')[0][0], [i for i in parts['issues'] if 'reads less' in i]
+        # A load starts: the meter follows a few seconds later.
+        self.assertEqual([tick(100, 340), tick(105, 345), tick(110, 360)], [(None, []), (None, []), (10, [])])
+        for now in range(115, 175, 5):
+            self.assertEqual(tick(now, 340), (None, []), now)
+        self.assertEqual(tick(175, 340), (None, ['The power meter reads less than the CPU and GPUs together (340 W against 350 W).']))
+        self.assertEqual(tick(180, 360), (10, []))
+        self.assertEqual(tick(185, 340), (None, []))
+
+    def test_a_fixed_efficiency_gives_the_wall_power_without_a_meter(self):
+        sampler = power.HardwareSampler(self.sys.root)
+        settings = {**SETTINGS, 'estimate_efficiency_mode': 'fixed', 'estimate_efficiency_pct': 50}
+        with patch.object(power.powercap, 'cpu_package_watts', return_value=2):
+            result = sampler.sample(100, settings)
+        self.assertAlmostEqual(result['ac_w'], 318.875 / .5)
+
+    def test_gpu_power_is_the_mean_since_the_last_tick(self):
+        recent = sensors.RecentPower()
+        sampler = power.HardwareSampler(self.sys.root, recent=recent)
+        gpus = lambda now: [g['watts'] for g in sampler.sample(now, SETTINGS)['gpus']]  # noqa: E731
+        for now, watts in ((94, 999), (96, 400), (97, 100)):
+            recent.add(now, {'0000:2f:00.0': watts})
+        self.assertEqual(gpus(105), [250, 200])  # the second card has no recent reading: its reading of this moment
+        recent.add(106, {'0000:2f:00.0': 40})
+        self.assertEqual(gpus(110), [40, 200])
+        self.assertEqual(gpus(115), [100, 200])
 
     def test_a_silent_card_warns_but_still_estimates(self):
         sampler = power.HardwareSampler(self.sys.root)

@@ -88,8 +88,8 @@ SETTING_DEFAULTS = {
     'cents_per_kwh': None,
     'historical_labels': {},
     'token_prices': {},
-    'estimate_board_w': 20,
-    'estimate_other_w': 12.5,
+    'estimate_board_w': 5,
+    'estimate_other_w': 10.5,
     'estimate_efficiency_pct': 90,
     'estimate_efficiency_mode': 'rm1000x_115v',
     # Empty means "scale each chart to its data". Keys: decode, prefillRate -> [min, max].
