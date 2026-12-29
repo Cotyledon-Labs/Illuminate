@@ -359,7 +359,7 @@ class SamplerTests(DbTest):
             state.status['meter_error'] = 'Cannot reach the meter'
             self.assertIsNone(sampler.sample(115, values)['ac_w'])  # no guess in place of a measurement
             self.assertEqual(state.status['power_error'], 'Cannot reach the meter')
-        self.assertEqual(self.sql('SELECT watts FROM power_readings WHERE sensor=?', meters.METER_ID), [(150,)] * 3)
+        self.assertEqual(self.sql('SELECT ac_w FROM estimate ORDER BY ts'), [(None,), (150,), (150,), (150,), (None,)])
         ts, seconds, counter, measured, estimated = self.sql('SELECT * FROM meter_checks')[0]
         self.assertEqual((ts, seconds), (60, 10))
         self.assertAlmostEqual(counter, .002)

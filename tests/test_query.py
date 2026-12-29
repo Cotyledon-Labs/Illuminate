@@ -299,7 +299,7 @@ class SettingFilterTests(Base):
                     (NOW - 49, 'e1', '2.0', 5, 0, 0, 0), (NOW - 1, 'e1', '2.0', 25, 0, 0, 0))
         self.add_requests(('e1', '1', NOW - 60, json.dumps({'id': 1, 'out': 10})),
                           ('e1', '2', NOW - 10, json.dumps({'id': 2, 'out': 40})))
-        self.add_estimates(*[(NOW - 100 + 5 * i, None, None, None, None, None, None, None,
+        self.add_estimates(*[(NOW - 100 + 5 * i, None, None, 20, None, None, None, None,
                                         300 if i < 10 else 500) for i in range(20)])
 
     @staticmethod
@@ -350,7 +350,7 @@ class SettingFilterTests(Base):
         """50 idle seconds at 100 W under powersave, before the 50 working seconds at 300 W."""
         with db.connect() as c:
             tiers.write(c, [(NOW - 150 + i, {'running': 0, 'decode': 0}) for i in range(50)], complete_before=NOW)
-        self.add_estimates(*[(NOW - 150 + 5 * i, None, None, None, None, None, None, None, 100) for i in range(10)])
+        self.add_estimates(*[(NOW - 150 + 5 * i, None, None, 20, None, None, None, None, 100) for i in range(10)])
 
     def compare(self, **params):
         rows = dash(tab='Analysis', compare='cpu.governor', **params)['comparison']['rows']
@@ -432,13 +432,32 @@ class SettingFilterTests(Base):
         with patch.object(settings_log, 'MAX_OPTIONS', 2):
             self.assertEqual(dash(tab='Overview')['setting_options'], {'cpu.governor': ['"performance"', '"schedutil"']})
 
-    def test_comparison_uses_the_power_sensor_and_the_other_filters(self):
+    def measure(self, start, watts):
+        """A meter chosen at `start`: the sampler stores its reading as the wall power, without a motherboard value."""
+        self.sql('UPDATE estimate SET board_w=NULL, ac_w=? WHERE ts>=?', watts, start)
+
+    def test_comparison_keeps_the_estimates_from_before_a_meter_was_chosen(self):
+        self.add_idle_time()
         db.save_settings({'power_sensor': 'wall'})
-        self.insert('power_readings', *[(NOW - 100 + 5 * i, 'wall', 400) for i in range(20)],
-                    *[(NOW - 98 + 5 * i, 'other', 5) for i in range(20)])  # not the chosen sensor
+        self.measure(NOW - 50, 500)
         result = dash(tab='Analysis', compare='cpu.governor')['comparison']
-        self.assertEqual(result['power_source'], 'sensor')
-        self.assertEqual({r['working_watts'] for r in result['rows']}, {400})
+        rows = {r['value']: r for r in result['rows']}
+        slow, fast = rows['"powersave"'], rows['"performance"']
+        self.assertEqual((slow['working_watts'], slow['idle_watts'], fast['working_watts']), (300, 100, 500))
+        self.assertAlmostEqual(slow['tokens_per_joule'], 10 / (50 * 300))
+        self.assertEqual(result['power_source'], 'mixed')
+        self.assertEqual((slow['working_estimated'], slow['idle_estimated']), (True, True))
+        self.assertEqual((fast['working_estimated'], fast['idle_estimated']), (False, False))
+
+    def test_comparison_marks_a_value_with_some_estimated_time(self):
+        self.measure(NOW - 75, 400)  # from the middle of powersave
+        rows = {r['value']: r for r in dash(tab='Analysis', compare='cpu.governor')['comparison']['rows']}
+        self.assertEqual((rows['"powersave"']['working_estimated'], rows['"performance"']['working_estimated']), (True, False))
+
+    def test_comparison_names_the_meter_and_follows_the_other_filters(self):
+        self.measure(NOW - 100, 400)
+        result = dash(tab='Analysis', compare='cpu.governor')['comparison']
+        self.assertEqual(result['power_source'], 'meter')
         # An engine start that never ran leaves no time for any value.
         empty = dash(tab='Analysis', compare='cpu.governor', epoch='other')['comparison']['rows']
         self.assertEqual([(r['seconds'], r['decode'], r['working_watts'], r['tokens_per_joule']) for r in empty],
@@ -723,9 +742,9 @@ def reference_energy(samples, max_gap, start, end):
 class EnergyTests(Base):
     def energy(self, points, max_gap, start, end):
         with db.connect() as c:
-            c.execute('DELETE FROM power_readings')
-            c.executemany('INSERT INTO power_readings VALUES (?,?,?)', [(t, 's', w) for t, w in points])
-            return power.energy(c, 'power_readings', 'watts', start, end, max_gap)
+            c.execute('DELETE FROM estimate')
+            c.executemany('INSERT INTO estimate(ts, ac_w) VALUES (?,?)', points)
+            return power.energy(c, 'estimate', 'ac_w', start, end, max_gap)
 
     def test_gaps_are_not_bridged(self):
         self.assertEqual(self.energy([(0, 100), (10, 100), (100, 100)], 20, 0, 200), (1000 / 3600000, 10))

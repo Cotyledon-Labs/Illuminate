@@ -366,8 +366,15 @@ test('analysis settings comparison and change list', () => {
   assert.match(twoModels, /<th>Other model working<\/th>/);
   assert.match(twoModels, /<td>40%<\/td>/);
   assert.match(twoModels, /whole host's/);
-  const sensor = analysis.render({ ...d, comparison: { ...d.comparison, power_source: 'sensor' }, settings_changes: { rows: [] } });
-  assert.match(sensor, /Wall power from the power meter/);
+  const sensor = analysis.render({ ...d, comparison: { ...d.comparison, power_source: 'meter' }, settings_changes: { rows: [] } });
+  assert.match(sensor, /Wall power from the power meter\./);
+  assert.doesNotMatch(html + sensor, /≈/); // one source for the whole table: nothing to tell apart
+  const mixed = analysis.render({ ...d, comparison: { ...d.comparison, power_source: 'mixed', rows: [
+    { ...d.comparison.rows[0], working_estimated: true, idle_estimated: false },
+    { ...d.comparison.rows[0], working_estimated: false, idle_estimated: true }, d.comparison.rows[1]] } });
+  assert.match(mixed, /<td>≈300 W<\/td><td>90 W<\/td><td>10<\/td><td>≈0.25<\/td>/);
+  assert.match(mixed, /<td>300 W<\/td><td>≈90 W<\/td><td>10<\/td><td>0.25<\/td>/);
+  assert.match(mixed, /Wall power from the power meter, or from the estimate for the time without a meter\. A "≈" marks/);
   assert.match(sensor, /No settings changes in this period/);
   const none = analysis.render({ setting_options: d.setting_options, compare_keys: d.compare_keys });
   assert.match(none, /Choose a setting to compare its values\. The list holds the settings that changed in this period/);

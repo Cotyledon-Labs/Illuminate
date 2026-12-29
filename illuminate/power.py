@@ -210,8 +210,6 @@ class HardwareSampler:
             readings.write_powercap(c, now, domains)
             readings.write_estimate(c, now, cpu, gpus, board, other, len(cards), efficiency, dc, ac, components)
             readings.prune(c, now)
-            if len(metered) == 1:
-                c.execute('INSERT OR REPLACE INTO power_readings VALUES (?,?,?)', (now, selected, metered[0]))
             self.check.add(c, reading)
             # The previous minute too: its last energy segment ends with this reading.
             tiers.hw_refresh(c, now - 60, now + 1)
