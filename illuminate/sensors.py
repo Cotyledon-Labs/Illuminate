@@ -1,7 +1,8 @@
 """GPU sensors once per second: one reading of every GPU, stored in the engine tier tables
 with the suffix db.SENSOR_SUFFIX (see tiers.py for the tiers).
 
-A column is `<metric>_<PCI address>` with the address's `:` and `.` turned into `_`, for example
+A column is `<metric>_<GPU ID>`, for example `power_b767692a3e2d8901`. The ID is the card's own
+(hardware/gpus.py). A card without one has its PCI address there, with `:` and `.` turned into `_`:
 `power_0000_2f_00_0`. Metrics are listed in hardware/gpusensors.py.
 """
 from __future__ import annotations
@@ -13,31 +14,33 @@ import sqlite3
 import time
 
 from . import db, state, tiers
-from .hardware import gpusensors
+from .hardware import gpus, gpusensors
 
 log = logging.getLogger(__name__)
 
 HELD_MAX = 600  # seconds held for another try while the database cannot be written
 PRUNE_EVERY_S = 600
-COLUMN = re.compile(r'(?P<metric>[a-z]+)_(?P<address>[0-9a-f]{4}_[0-9a-f]{2}_[0-9a-f]{2}_[0-7])\Z')
+COLUMN = re.compile(r'(?P<metric>[a-z]+)_(?:(?P<address>[0-9a-f]{4}_[0-9a-f]{2}_[0-9a-f]{2}_[0-7])|(?P<id>[0-9a-f]{16}|[0-9a-f]{32}))\Z')
 
 
-def column(metric: str, address: str) -> str:
-    return f'{metric}_{address.replace(":", "_").replace(".", "_")}'
+def column(metric: str, gpu_id: str) -> str:
+    return f'{metric}_{gpu_id.replace(":", "_").replace(".", "_")}'
 
 
 def parse_column(name: str) -> tuple[str, str] | None:
-    """(metric, PCI address) of a sensor column, or None for any other name."""
+    """(metric, GPU ID) of a sensor column, or None for any other name."""
     match = COLUMN.fullmatch(name)
     if not match:
         return None
+    if match['id']:
+        return match['metric'], match['id']
     bus = match['address'].split('_')
     return match['metric'], f'{bus[0]}:{bus[1]}:{bus[2]}.{bus[3]}'
 
 
-def reading(cards: dict) -> dict:
-    """One row of columns from gpusensors.read()."""
-    return {column(metric, address): value for address, values in cards.items() for metric, value in values.items()}
+def reading(cards: dict, ids: dict) -> dict:
+    """One row of columns from gpusensors.read(). `ids` is gpus.ids()."""
+    return {column(metric, ids.get(address, address)): value for address, values in cards.items() for metric, value in values.items()}
 
 
 class Sampler:
@@ -50,7 +53,7 @@ class Sampler:
     def sample(self, now: float) -> int:
         """Take the cards' readings as the second that holds `now`, and write the held seconds when it is time.
         Returns the number of columns read."""
-        row = reading(self.reader.read(now))
+        row = reading(self.reader.read(now), gpus.ids())
         state.status['sensors_error'] = self.reader.error
         if row:
             with self.held.lock:

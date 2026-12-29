@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { display, duration, esc, fmt, humanize, label, metric, rangeLabel, timeText } from '../../illuminate/web/js/format.js';
+import { display, duration, esc, fmt, humanize, label, metric, rangeLabel, shortGpuId, timeText } from '../../illuminate/web/js/format.js';
 import { COLORS, CONTEXT_STEPS, SPEED_STEPS, SERIES, compact, draw, layout, multiChartCard, nearest, niceScale, segments, steppedTicks, tooltipHtml, valueRange, chartCard } from '../../illuminate/web/js/chart.js';
 import { card, chartGrid, concurrencyCard, concurrencyTable, details, flatten, kvTable, runningRequests, statusText, table, tiles, watts } from '../../illuminate/web/js/ui.js';
 import { ResponseCache, addChange, dashboardQuery, getJSON, prefetchQueries, reloadInterval, saveSettings, testMeter } from '../../illuminate/web/js/api.js';
@@ -23,6 +23,10 @@ test('format helpers', () => {
   assert.deepEqual(metric('lkUp'), { label: 'Link up (host to GPU)', unit: 'MB/s', scale: 1e-6 });
   assert.deepEqual(metric('accept'), { label: 'Draft acceptance', unit: '%', scale: 100 });
   assert.deepEqual(metric('junction_0000_2f_00_0'), { label: 'Junction temperature', unit: '°C', scale: 1 });
+  for (const id of ['b767692a3e2d8901', '5a1b2c3d00112233445566778899aabb']) {
+    assert.deepEqual(metric('power_' + id), { label: 'Board power', unit: 'W', scale: 1 });
+  }
+  assert.deepEqual(['b767692a3e2d8901', '0000:2f:00.0'].map(shortGpuId), ['b767692a', '2f:00']);
   assert.deepEqual(metric('mystery_0000_2f_00_0'), { label: 'Mystery 0000 2f 00 0', unit: '', scale: 1 });
   assert.deepEqual(metric('mystery_key'), { label: 'Mystery key', unit: '', scale: 1 });
   assert.equal(label('ttft'), 'First token (from arrival)');

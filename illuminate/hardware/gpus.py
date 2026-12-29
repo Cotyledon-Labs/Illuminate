@@ -19,6 +19,7 @@ GPU_DRIVERS = ('amdgpu', 'nvidia', 'i915', 'xe')
 # Intel integrated GPUs share these drivers but have no hwmon; their power is part of the CPU package.
 INTEL_DRIVERS = ('i915', 'xe')
 ID_FIELDS = ('vendor', 'device', 'subsystem_vendor', 'subsystem_device')
+NVIDIA_IDS = ['nvidia-smi', '--query-gpu=pci.bus_id,uuid', '--format=csv,noheader']
 _HEX_ID = re.compile(r'0x[0-9a-f]+', re.I)
 
 
@@ -114,6 +115,44 @@ def _run(args, timeout):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
+def _id_file(driver: str) -> str | None:
+    """The device file with the card's own ID. amdgpu has it for GFX9 and newer. The PCIe serial number needs Linux 6.18
+    and a card that has one (not checked on a real Intel card). NVIDIA's ID comes from nvidia-smi."""
+    return 'unique_id' if driver == 'amdgpu' else 'serial_number' if driver in INTEL_DRIVERS else None
+
+
+def _nvidia_ids() -> dict:
+    """{PCI address: UUID}. The first call after a boot can wait for the driver to start the cards."""
+    try:
+        lines = _run(NVIDIA_IDS, 15).splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return {normalize_pci(bus): uuid.strip() for bus, _, uuid in (line.partition(',') for line in lines)}
+
+
+def _set_ids(cards: list) -> None:
+    """`gpu_id` is what the history of a card is stored under: its own ID as 16 or 32 hex digits, so that the card keeps
+    its history in another slot. Without one, or when two cards report the same one, it is the PCI address."""
+    keys = [re.sub('[^0-9a-f]', '', (card['unique_id'] or '').lower()) for card in cards]
+    for card, key in zip(cards, keys):
+        usable = len(key) in (16, 32) and key.strip('0') and keys.count(key) == 1
+        card['gpu_id'] = key if usable else card['pci_address']
+
+
+def ids(cards: list | None = None) -> dict:
+    """{PCI address: gpu_id} of `cards`, or of this host's cards."""
+    return {c['pci_address']: c.get('gpu_id') or c['pci_address'] for c in (cached() if cards is None else cards)}
+
+
+def by_id(cards: list) -> dict:
+    return {c.get('gpu_id') or c.get('pci_address'): c for c in cards}
+
+
+def short_id(gpu_id: str) -> str:
+    """What tells two equal cards apart in a label: the start of the ID, or the bus and device ('2f:00')."""
+    return gpu_id[5:10] if ':' in gpu_id else gpu_id[:8]
+
+
 def discover(sys_root: str = '/sys') -> list[dict]:
     cards = []
     for path in sorted(glob.glob(os.path.join(sys_root, 'bus/pci/devices/*'))):
@@ -126,9 +165,11 @@ def discover(sys_root: str = '/sys') -> list[dict]:
             continue
         if driver in INTEL_DRIVERS and not glob.glob(os.path.join(path, 'hwmon/hwmon*')):
             continue
+        id_file = _id_file(driver)
         drm = sorted(os.path.basename(p) for p in glob.glob(os.path.join(path, 'drm/card[0-9]*')))
         card = {'pci_address': address, 'driver': driver, 'card': drm[0] if drm else None,
                 **{k: _read_optional(os.path.join(path, k)) for k in ID_FIELDS},
+                'unique_id': _read_optional(os.path.join(path, id_file)) or None if id_file else None,
                 'vbios_version': _read_optional(os.path.join(path, 'vbios_version')),
                 'product_name': _read_optional(os.path.join(path, 'product_name')) or None}
         try:
@@ -144,6 +185,11 @@ def discover(sys_root: str = '/sys') -> list[dict]:
             rocm = {}
         for card in cards:
             card.update(rocm.get(card['pci_address'], {}))
+    if any(c['driver'] == 'nvidia' for c in cards):
+        found = _nvidia_ids()
+        for card in cards:
+            card['unique_id'] = found.get(card['pci_address'], card['unique_id'])
+    _set_ids(cards)
     for card in cards:
         card['name'] = display_name(card)
     return cards
@@ -175,12 +221,13 @@ def cached(force: bool = False) -> list[dict]:
     """The cards of this host. They do not change while it runs, so discovery (lspci, rocm-smi) runs once.
 
     The first call and force=True wait for discovery. If it found no card, for example because the driver
-    was not loaded yet, one background thread tries again every RETRY_S.
+    was not loaded yet, or no UUID for an NVIDIA card, one background thread tries again every RETRY_S.
     """
     global _refreshing
     with _lock:
         stamp, cards = _cache
-        stale = not cards and time.monotonic() - stamp >= RETRY_S
+        incomplete = not cards or any(c.get('driver') == 'nvidia' and not c.get('unique_id') for c in cards)
+        stale = incomplete and time.monotonic() - stamp >= RETRY_S
         background = bool(stamp) and stale and not force and not _refreshing
         if background:
             _refreshing = True

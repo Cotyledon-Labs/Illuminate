@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 
 from . import db
-from .hardware import tuning
+from .hardware import gpus, tuning
 from .host.configs import server_config
 from .host.process import build_values, env_values, find_process
 from .host.redact import digest
@@ -213,7 +213,7 @@ def file_diff(c, path: str, before: float | None, after: float) -> dict:
 def host_readers(errors: list) -> tuple:
     """The GPU and CPU settings: they belong to the host, so every server's log has them."""
     def gpu():
-        values, problems = tuning.gpu_settings()
+        values, problems = tuning.gpu_settings(ids=gpus.ids())
         errors.extend(problems)  # each GPU problem already names its card
         return values
 

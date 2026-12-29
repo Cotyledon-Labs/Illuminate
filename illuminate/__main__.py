@@ -6,7 +6,7 @@ import os
 import signal
 import threading
 
-from . import auth, config, db, mdns, power, sensors, server, servers, state, tls
+from . import auth, config, db, gpu_history, mdns, power, sensors, server, servers, state, tls
 from .hardware import gpus
 from .meters import reader as meter_reader
 
@@ -40,6 +40,7 @@ def main() -> None:  # pragma: no cover - process wiring; each part is tested on
         httpd = server.make_server(cfg.bind, cfg.port, cfg.lan_only, files, login)
     except OSError as e:
         raise SystemExit(f'cannot serve on {cfg.bind}:{cfg.port}: {e}') from None
+    gpu_history.adopt(gpus.cached(), [os.path.join(os.path.dirname(cfg.db_path), e.id + '.db') for e in entries])
     mdns.install()
     servers.start_all(cfg, entries)
     for target, args in ((power.collect_hardware_forever, ()),

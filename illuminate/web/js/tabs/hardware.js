@@ -9,11 +9,11 @@ const isBlank = (v) => v == null || ['', '-', 'na', 'n/a'].includes(String(v).tr
 
 export function gpuSummary(d) {
   const found = d.gpus || [];
-  const foundRows = found.map((g) => ({ name: g.name, pci_address: g.pci_address, driver: g.driver, vbios_version: g.vbios_version, name_source: g.name_source }));
+  const foundRows = found.map((g) => ({ name: g.name, unique_id: g.unique_id, pci_address: g.pci_address, driver: g.driver, vbios_version: g.vbios_version, name_source: g.name_source }));
   return card('GPUs', `
-    ${table(foundRows, ['name', 'pci_address', 'driver', 'vbios_version', 'name_source'], { empty: 'No AMD, Intel or NVIDIA GPUs found.' })}
+    ${table(foundRows, ['name', 'unique_id', 'pci_address', 'driver', 'vbios_version', 'name_source'], { empty: 'No AMD, Intel or NVIDIA GPUs found.' })}
     <p class="muted">Only PCI devices bound to the amdgpu, nvidia, i915 or xe driver count as GPUs, so a BMC display adapter is not listed.</p>
-    ${found.map((g) => details(`${g.name} · ${g.pci_address}`, kvTable(g, { raw: false }), 'gpu-' + g.pci_address)).join('')}`, { id: 'gpus' });
+    ${found.map(({ gpu_id, ...g }) => details(`${g.name} · ${g.pci_address}`, kvTable(g, { raw: false }), 'gpu-' + g.pci_address)).join('')}`, { id: 'gpus' });
 }
 
 export function bmcCard(d) {

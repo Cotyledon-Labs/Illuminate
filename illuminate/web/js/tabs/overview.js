@@ -1,4 +1,4 @@
-import { duration, esc, fmt, rangeLabel, timeText } from '../format.js';
+import { duration, esc, fmt, rangeLabel, shortGpuId, timeText } from '../format.js';
 import { card, chartGrid, concurrencyCard, details, runningRequests, table, tiles, watts } from '../ui.js';
 
 const CHARTS = ['decode', 'prefillRate', 'waiting', 'estimate_ac_w'];
@@ -24,7 +24,7 @@ const PART_COLORS = ['#5aa9ff', '#3ecf8e', '#34d3e6', '#b18cff', '#f5b84d', '#8f
 // [label, value] rows of the hover card for one GPU.
 const ids = (a, b) => (a && b ? `${a.replace(/^0x/, '')}:${b.replace(/^0x/, '')}` : null);
 function gpuDetails(info) {
-  return [['PCI address', info.pci_address], ['Vendor:device ID', ids(info.vendor, info.device)],
+  return [['Unique ID', info.unique_id], ['PCI address', info.pci_address], ['Vendor:device ID', ids(info.vendor, info.device)],
     ['Subsystem ID', ids(info.subsystem_vendor, info.subsystem_device)], ['Board maker', info.manufacturer],
     ['Chip', info.gpu], ['Board', info.board], ['Driver', info.driver], ['DRM card', info.card], ['VBIOS', info.vbios_version]]
     .filter(([, v]) => v);
@@ -37,9 +37,9 @@ export function powerParts(r) {
   const gpus = r.gpus || [];
   const names = gpus.map((g) => g.name || 'GPU');
   gpus.forEach((g, i) => {
-    // Identical cards get their PCI bus and slot, e.g. "· 2f:00".
+    // Identical cards get the start of their ID, e.g. "· b767692a".
     const twin = names.filter((n) => n === names[i]).length > 1;
-    const name = twin ? `${names[i]} · ${String(g.device).split(':').slice(1, 3).join(':').replace(/\.\d$/, '')}` : names[i];
+    const name = twin ? `${names[i]} · ${shortGpuId(String(g.device))}` : names[i];
     parts.push([name, g.watts, gpuDetails(g.info || {})]);
   });
   if (r.board_w != null) parts.push(['Motherboard (assumed)', r.board_w]);

@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import readings, db, sensors, tiers
-from ..hardware import gpusensors
+from ..hardware import gpus, gpusensors
 from ..stats import summarize_sorted
 from .samples import Buckets, EngineQuery, _q
 
@@ -94,7 +94,7 @@ def _energy_result(kwh, covered, start, end, rate) -> dict:
     return {'kwh': kwh, 'covered_seconds': covered, 'coverage_pct': min(100, 100 * covered / (end - start)),
             'cost': kwh * rate / 100 if kwh is not None and rate is not None else None}
 # Card details shown when hovering a GPU's name.
-GPU_INFO = ('pci_address', 'vendor', 'device', 'subsystem_vendor', 'subsystem_device', 'manufacturer', 'gpu', 'board',
+GPU_INFO = ('unique_id', 'pci_address', 'vendor', 'device', 'subsystem_vendor', 'subsystem_device', 'manufacturer', 'gpu', 'board',
             'driver', 'card', 'vbios_version')
 
 
@@ -139,10 +139,10 @@ def latest_estimate(c, end, identities):
     found = readings.estimates(c, 'WHERE e.ts<=? ORDER BY e.ts DESC LIMIT 1', (end,))
     if not found:
         return None
-    by_address = {g['pci_address']: g for g in identities}
+    cards = gpus.by_id(identities)
     record = found[0]
     for gpu in record['gpus']:
-        identity = by_address.get(gpu['device'], {})
+        identity = cards.get(gpu['device'], {})
         gpu['name'] = identity.get('name', 'GPU')
         gpu['info'] = gpu_info(identity)
     return record
@@ -159,8 +159,8 @@ def sensor_groups(c, table: str, resolution: int, buckets: Buckets, end: float, 
     cards: dict = {}
     for k, n in zip(names, counts):
         if n:
-            metric, address = sensors.parse_column(k)
-            cards.setdefault(address, []).append((gpusensors.METRICS.index(metric) if metric in gpusensors.METRICS
+            metric, gpu_id = sensors.parse_column(k)
+            cards.setdefault(gpu_id, []).append((gpusensors.METRICS.index(metric) if metric in gpusensors.METRICS
                                                   else len(gpusensors.METRICS), k))
     if not cards:
         return []
@@ -169,9 +169,9 @@ def sensor_groups(c, table: str, resolution: int, buckets: Buckets, end: float, 
     query = EngineQuery(c, table, resolution, buckets.start, end, None, plain, db.SENSOR_SUFFIX)
     query.source = 'sensors'
     stats.update(query.charts(buckets, keys))
-    names_by_address = {g.get('pci_address'): g['name'] for g in identities if g.get('pci_address')}
-    return [{'index': address,
-             'label': f"{names_by_address.get(address, 'GPU')} · {address[5:10]}",
-             'title': f"{names_by_address.get(address, 'GPU')} · {address[5:10]} · sensors",
-             'keys': [k for _, k in sorted(members)]}
-            for address, members in sorted(cards.items())]
+    known = gpus.by_id(identities)
+    groups = []
+    for gpu_id, members in sorted(cards.items()):
+        label = f"{known.get(gpu_id, {}).get('name', 'GPU')} · {gpus.short_id(gpu_id)}"
+        groups.append({'index': gpu_id, 'label': label, 'title': f'{label} · sensors', 'keys': [k for _, k in sorted(members)]})
+    return groups

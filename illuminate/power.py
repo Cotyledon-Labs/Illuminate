@@ -98,7 +98,7 @@ def silent_cards(cards, gpus) -> list[str]:
     names = [c.get('name') or c['pci_address'] for c in cards]
     warnings = []
     for card, name in zip(cards, names):
-        if card['pci_address'] not in reporting:
+        if (card.get('gpu_id') or card['pci_address']) not in reporting:
             label = f'{name} ({card["pci_address"]})' if names.count(name) > 1 else name
             warnings.append(f'Card {label} is not reporting power usage, estimates may not be accurate.')
     return warnings
@@ -147,12 +147,14 @@ class HardwareSampler:
         counters, errors = powercap.read_powercap(self.sys_root)
         domains = self.tracker.update(counters, now)
         sensors = hwmon.power_sensors(self.sys_root)
-        gpus, gpu_errors = self.gpu_power.read(now, sensors)
+        found, gpu_errors = self.gpu_power.read(now, sensors)
+        cards = gpus_mod.cached()
+        ids = gpus_mod.ids(cards)
+        gpus = sorted(({**g, 'device': ids.get(g['device'], g['device'])} for g in found), key=lambda g: g['device'])
         cpu = powercap.cpu_package_watts(domains)
         activity, self.counters = activity_mod.component_activity(self.counters, now, self.sys_root)
 
         board = settings['estimate_board_w']
-        cards = gpus_mod.cached()
         mode = settings['estimate_efficiency_mode']
         components = component_power_model(activity, board)
         components['activity'] = activity
@@ -174,11 +176,11 @@ class HardwareSampler:
         selected = settings['power_sensor']
         networked = selected == meters.METER_ID
         reading = self.meter.take(now) if networked else None
-        found = [reading['watts']] if reading else [s['watts'] for s in sensors if s['id'] == selected]
+        metered = [reading['watts']] if reading else [s['watts'] for s in sensors if s['id'] == selected]
         modeled = ac
         if selected:
             # A whole-system meter replaces the model: nothing is assumed, and its reading is the wall power.
-            watts = found[0] if len(found) == 1 else None
+            watts = metered[0] if len(metered) == 1 else None
             ac = watts if is_number(watts) and watts >= 0 else None
             other, issues = meter_rest(ac, cpu, gpus)
             board = efficiency = dc = None
@@ -188,8 +190,8 @@ class HardwareSampler:
             readings.write_powercap(c, now, domains)
             readings.write_estimate(c, now, cpu, gpus, board, other, len(cards), efficiency, dc, ac, components)
             readings.prune(c, now)
-            if len(found) == 1:
-                c.execute('INSERT OR REPLACE INTO power_readings VALUES (?,?,?)', (now, selected, found[0]))
+            if len(metered) == 1:
+                c.execute('INSERT OR REPLACE INTO power_readings VALUES (?,?,?)', (now, selected, metered[0]))
             self.check.add(c, reading, modeled)
             # The previous minute too: its last energy segment ends with this reading.
             tiers.hw_refresh(c, now - 60, now + 1)
@@ -198,7 +200,7 @@ class HardwareSampler:
         state.status['powercap_domains'] = [d['name'] for d in domains]
         if networked:
             state.status['power_error'] = state.status.get('meter_error') or (None if reading else 'Waiting for the first reading.')
-        elif selected and len(found) != 1:
+        elif selected and len(metered) != 1:
             state.status['power_error'] = 'Selected sensor is unavailable or ambiguous; select it again.'
         else:
             state.status['power_error'] = None
