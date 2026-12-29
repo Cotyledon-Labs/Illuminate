@@ -52,6 +52,8 @@ The workflow stops before the checks in these cases:
 
 Do not merge into `dev` while a release runs. If `dev` changes, the push fails after your approval and neither branch moves. Start a new release then.
 
+If the push fails for another reason, for example a branch rule, neither branch moves either. Correct the cause, then choose **Re-run failed jobs** on the page of the run and approve it again. The temporary branch is gone by then, but the run still has its commit.
+
 If the push succeeds but the step that creates the release fails, `dev` holds the new version without a tag. Run the failed job again before you merge anything into `dev`. A new release would skip that version.
 
 The last step clones the new tag and sets it up without starting it. If only that step fails, the release exists already.
