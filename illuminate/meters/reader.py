@@ -66,25 +66,23 @@ class Reader:
 
 
 class EnergyCheck:
-    """Compares the meter's energy counter with the energy of its power readings and of the modeled estimate.
+    """Compares the meter's energy counter with the energy of its power readings.
 
-    All three cover the same seconds, so nothing is added across a gap, a counter reset or a change of meter. The
+    Both cover the same seconds, so nothing is added across a gap, a counter reset or a change of meter. The
     amounts add up in one row per minute. Only new time is compared: stored readings never change."""
 
     def __init__(self):
         self.last: dict | None = None
 
-    def add(self, c, reading: dict | None, estimate: float | None) -> None:
-        last, self.last = self.last, {**reading, 'estimate': estimate} if reading and reading['kwh'] is not None else None
+    def add(self, c, reading: dict | None) -> None:
+        last, self.last = self.last, reading if reading and reading['kwh'] is not None else None
         if not last or not self.last or not self._follows(last, self.last):
             return
         seconds = self.last['ts'] - last['ts']
-        known = estimate is not None and last['estimate'] is not None
-        # Adding NULL gives NULL: a minute that lacks an estimate at some time has none.
-        c.execute('INSERT INTO meter_checks VALUES (?,?,?,?,?) ON CONFLICT(ts) DO UPDATE SET '
-                  + ', '.join(f'{k}={k}+excluded.{k}' for k in ('seconds', 'counter_kwh', 'measured_kwh', 'estimated_kwh')),
-                  (last['ts'] // 60 * 60, seconds, self.last['kwh'] - last['kwh'], self.last['watts'] * seconds / 3600000,
-                   (estimate + last['estimate']) / 2 * seconds / 3600000 if known else None))
+        names = ('seconds', 'counter_kwh', 'measured_kwh')
+        c.execute(f'INSERT INTO meter_checks(ts, {", ".join(names)}) VALUES (?,?,?,?) ON CONFLICT(ts) DO UPDATE SET '
+                  + ', '.join(f'{k}={k}+excluded.{k}' for k in names),
+                  (last['ts'] // 60 * 60, seconds, self.last['kwh'] - last['kwh'], self.last['watts'] * seconds / 3600000))
 
     @staticmethod
     def _follows(a: dict, b: dict) -> bool:

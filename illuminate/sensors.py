@@ -11,6 +11,7 @@ import logging
 import math
 import re
 import sqlite3
+import threading
 import time
 
 from . import db, state, tiers
@@ -20,6 +21,7 @@ log = logging.getLogger(__name__)
 
 HELD_MAX = 600  # seconds held for another try while the database cannot be written
 PRUNE_EVERY_S = 600
+RECENT_S = 10  # an older reading does not count as the current power
 COLUMN = re.compile(r'(?P<metric>[a-z]+)_(?:(?P<address>[0-9a-f]{4}_[0-9a-f]{2}_[0-9a-f]{2}_[0-7])|(?P<id>[0-9a-f]{16}|[0-9a-f]{32}))\Z')
 
 
@@ -43,6 +45,33 @@ def reading(cards: dict, ids: dict) -> dict:
     return {column(metric, ids.get(address, address)): value for address, values in cards.items() for metric, value in values.items()}
 
 
+class RecentPower:
+    """Hands the hardware loop each card's mean power since its last look. The load of a card can drop for a second,
+    so one reading does not compare with a meter's mean over the same time."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.readings: list = []  # (time, {GPU ID: watts})
+
+    def add(self, now: float, watts: dict) -> None:
+        with self.lock:
+            self.readings = [*self.readings[-RECENT_S:], (now, watts)]
+
+    def take(self, now: float) -> dict:
+        """{GPU ID: watts}, without the cards that have no recent reading."""
+        with self.lock:
+            readings, self.readings = self.readings, []
+        found: dict = {}
+        for ts, watts in readings:
+            if now - RECENT_S < ts <= now:
+                for gpu_id, value in watts.items():
+                    found.setdefault(gpu_id, []).append(value)
+        return {gpu_id: sum(values) / len(values) for gpu_id, values in found.items()}
+
+
+RECENT_POWER = RecentPower()
+
+
 class Sampler:
     def __init__(self, sys_root: str = '/sys'):
         self.reader = gpusensors.Reader(sys_root)
@@ -53,7 +82,9 @@ class Sampler:
     def sample(self, now: float) -> int:
         """Take the cards' readings as the second that holds `now`, and write the held seconds when it is time.
         Returns the number of columns read."""
-        row = reading(self.reader.read(now), gpus.ids())
+        cards, ids = self.reader.read(now), gpus.ids()
+        RECENT_POWER.add(now, {ids.get(address, address): v['power'] for address, v in cards.items() if 'power' in v})
+        row = reading(cards, ids)
         state.status['sensors_error'] = self.reader.error
         if row:
             with self.held.lock:

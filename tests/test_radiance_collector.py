@@ -603,7 +603,7 @@ class DbTests(DbTest):
     def test_schema_and_settings_defaults(self):
         names = {r[0] for r in self.sql("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertTrue({'requests', 'markers', 'estimate', 'engine_1s', 'engine_5s', 'engine_1m'} <= names)
-        self.assertEqual(db.setting('estimate_board_w'), 20)
+        self.assertEqual(db.setting('estimate_board_w'), 5)
         db.save_settings({'estimate_board_w': 30})
         self.assertEqual(db.settings()['estimate_board_w'], 30)
         self.assertEqual(len(db.fingerprint_key()), 32)

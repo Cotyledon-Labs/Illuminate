@@ -744,7 +744,8 @@ test('settings shows the form of a network meter only when that source is chosen
   const fresh = settings.powerForm(meterData());
   assert.match(fresh, /<div id="meter">/);
   assert.match(fresh, /<option value="meter:network" selected>/);
-  assert.doesNotMatch(fresh, /Previously selected sensor|id="modeled" hidden/); // the estimate is still made, for the check
+  assert.doesNotMatch(fresh, /Previously selected sensor|Estimate to compare/);
+  assert.match(fresh, /id="modeled" hidden/);
   assert.match(fresh, /<option value="\[&quot;apower&quot;\]" selected>apower<\/option>/);
   assert.match(settings.powerForm(meterData(null, '')), /<div id="meter" hidden>/);
   const saved = settings.powerForm(meterData({ type: 'http', url: 'http://10.0.0.5/"x', auth: 'digest', user: 'admin', secret_set: true,
@@ -792,7 +793,7 @@ test('the meter test shows the reply, fills the fields and reports a failure', a
   settings.mount(root, meterData(null, ''), { testMeter: async (m) => { asked.push(m); if (!answers.length) throw new Error('Cannot reach the meter'); return answers.shift(); } });
   source.value = settings.NETWORK_METER;
   source.onchange();
-  assert.deepEqual([nodes['#meter'].hidden, nodes['#modeled'].hidden, nodes['#save'].disabled], [false, false, false]);
+  assert.deepEqual([nodes['#meter'].hidden, nodes['#modeled'].hidden, nodes['#save'].disabled], [false, true, false]);
   part('type').value = 'shelly';
   part('type').onchange();
   assert.deepEqual([part('user').value, part('energy_unit').value], ['admin', 'Wh']);
@@ -816,13 +817,13 @@ test('the meter test shows the reply, fills the fields and reports a failure', a
     ['Cannot reach the meter', 'save-status bad', false]);
 });
 
-test('the power card compares the meter counter with the readings and the estimate', () => {
-  const check = { seconds: 7200, since: 1, counter_kwh: 2, measured_kwh: 2.01, estimated_kwh: 1.5, estimate_counter_kwh: 1.6 };
+test('the power card compares the meter counter with the readings only', () => {
+  const check = { seconds: 7200, since: 1, counter_kwh: 2, measured_kwh: 2.01 };
   const html = overview.powerCard({ estimate: { latest: estimate, check } });
   assert.match(html, /Meter counter <b>2 kWh<\/b>/);
   assert.match(html, /Readings <b>2\.01 kWh<\/b> \(\+0\.5%\)/);
-  assert.match(html, /Estimate <b>1\.5 kWh<\/b> \(−6\.3%\)/); // against the counter over the time that has an estimate
-  const small = overview.meterCheck({ ...check, counter_kwh: .004, measured_kwh: .001, estimated_kwh: null });
-  assert.doesNotMatch(small, /%|Estimate/);
+  assert.doesNotMatch(html, /Estimate <b>/);
+  const small = overview.meterCheck({ ...check, counter_kwh: .004, measured_kwh: .001 });
+  assert.doesNotMatch(small, /%/);
   assert.equal(overview.meterCheck(null), '');
 });

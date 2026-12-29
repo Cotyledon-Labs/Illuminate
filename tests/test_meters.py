@@ -309,48 +309,42 @@ class ReaderTests(DbTest):
 
 class EnergyCheckTests(DbTest):
     def run_check(self, *ticks):
-        """Ticks are (time, watts, counter kWh, estimate[, meter]). Returns the stored rows."""
+        """Ticks are (time, watts, counter kWh[, meter]). Returns the stored rows."""
         check = reader.EnergyCheck()
         with db.connect() as c:
-            for ts, watts, kwh, estimate, *meter in ticks:
-                check.add(c, ts and {'ts': ts, 'watts': watts, 'kwh': kwh, 'meter': meter[0] if meter else 'a'}, estimate)
-        return self.sql('SELECT * FROM meter_checks ORDER BY ts')
+            for ts, watts, kwh, *meter in ticks:
+                check.add(c, ts and {'ts': ts, 'watts': watts, 'kwh': kwh, 'meter': meter[0] if meter else 'a'})
+        return self.sql('SELECT ts, seconds, counter_kwh, measured_kwh FROM meter_checks ORDER BY ts')
 
-    def test_counter_readings_and_estimate_cover_the_same_time(self):
-        rows = self.run_check(*((603 + 5 * i, 360, 5 + i * .0005, 288) for i in range(25)))
+    def test_counter_and_readings_cover_the_same_time(self):
+        rows = self.run_check(*((603 + 5 * i, 360, 5 + i * .0005) for i in range(25)))
         self.assertEqual([r[0] for r in rows], [600, 660])
         self.assertEqual(sum(r[1] for r in rows), 120)
-        for column, kwh in ((2, .012), (3, .012), (4, .0096)):
-            self.assertAlmostEqual(sum(r[column] for r in rows), kwh)
-
-    def test_a_gap_a_reset_a_missing_reading_or_another_meter_is_not_compared(self):
-        self.assertEqual(self.run_check((600, 1, 5, 1), (640, 1, 6, 1)), [])
-        self.assertEqual(self.run_check((600, 1, 5, 1), (605, 1, 0, 1)), [])
-        self.assertEqual(self.run_check((600, 1, 5, 1), (None, 0, 0, 1), (610, 1, 6, 1)), [])
-        self.assertEqual(self.run_check((600, 1, 5, 1, 'a'), (605, 1, 6, 1, 'b')), [])
-        self.assertEqual(self.run_check((600, 1, None, 1), (605, 1, None, 1)), [])
-
-    def test_a_missing_estimate_keeps_the_rest_of_the_row(self):
-        rows = self.run_check((600, 360, 5, 100), (605, 360, 5.5, None), (610, 360, 6, 100), (615, 360, 6.5, 100))
-        self.assertEqual([(r[2], r[4]) for r in rows], [(1.5, None)])
-        self.run_check((720, 360, 5, 100), (725, 360, 6, 100))
+        for column in (2, 3):
+            self.assertAlmostEqual(sum(r[column] for r in rows), .012)
         with db.connect() as c:
             result = query.power.meter_check(c, 0, 1000)
             self.assertIsNone(query.power.meter_check(c, 5000, 6000))
-        self.assertEqual((result['since'], result['counter_kwh'], result['estimate_counter_kwh']), (600, 2.5, 1))
+        self.assertEqual((result['since'], result['seconds'], round(result['counter_kwh'], 6)), (600, 120, .012))
+
+    def test_a_gap_a_reset_a_missing_reading_or_another_meter_is_not_compared(self):
+        self.assertEqual(self.run_check((600, 1, 5), (640, 1, 6)), [])
+        self.assertEqual(self.run_check((600, 1, 5), (605, 1, 0)), [])
+        self.assertEqual(self.run_check((600, 1, 5), (None, 0, 0), (610, 1, 6)), [])
+        self.assertEqual(self.run_check((600, 1, 5, 'a'), (605, 1, 6, 'b')), [])
+        self.assertEqual(self.run_check((600, 1, None), (605, 1, None)), [])
 
 
 class SamplerTests(DbTest):
-    def test_the_network_meter_is_the_wall_power_and_the_estimate_is_checked(self):
+    def test_the_network_meter_is_the_wall_power_and_nothing_is_modeled(self):
         fake = FakeSys()
         self.addCleanup(fake.cleanup)
         package = fake.rapl('intel-rapl:0', 'package-0', 0)
         meter = reader.Reader()
         sampler = power.HardwareSampler(fake.root, meter)
         values = {**chosen(), 'estimate_efficiency_mode': 'fixed', 'estimate_efficiency_pct': 100}
-        # Without activity the modeled parts have fixed watts, whatever computer runs the test.
         with patch.object(power.gpus_mod, 'cached', return_value=[]), \
-                patch.object(power.activity_mod, 'component_activity', return_value=({}, {})):
+                patch.object(power.activity_mod, 'component_activity', side_effect=AssertionError('modeled')):
             waiting = sampler.sample(95, values)
             self.assertIsNone(waiting['ac_w'])
             self.assertIn('Waiting', state.status['power_error'])
@@ -370,7 +364,7 @@ class SamplerTests(DbTest):
         self.assertEqual((ts, seconds), (60, 10))
         self.assertAlmostEqual(counter, .002)
         self.assertAlmostEqual(measured, 150 * 10 / 3600000)
-        self.assertAlmostEqual(estimated, (50 + 20 + 12.5) * 10 / 3600000)
+        self.assertIsNone(estimated)
 
 
 if __name__ == '__main__':

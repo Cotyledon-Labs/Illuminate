@@ -82,6 +82,7 @@ class CollectTests(DbTest):
             self.cards = [{**CARDS[0], 'pci_address': SLOT_B}, {**CARDS[1], 'pci_address': SLOT_A}]
             sampler.sample(1001)
         sampler.held.finish()
+        self.assertEqual(sensors.RECENT_POWER.take(1001), {A: 150, B: 150})
         self.assertEqual(self.sql(f'SELECT power_{A}, power_{B} FROM engine_1s_gpu ORDER BY ts'), [(100, 200), (200, 100)])
 
     def test_the_estimate_stores_the_card_id(self):

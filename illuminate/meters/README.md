@@ -22,4 +22,4 @@ For another connection, such as USB, subclass `Meter` and implement `read()`. Th
 
 ## Energy check
 
-`EnergyCheck` adds up three amounts over the same seconds: the change of the meter's counter, the energy of its readings and the energy of the modeled estimate. It keeps one row per minute in `meter_checks`. It adds nothing across a gap over 30 seconds, a counter that goes down or a change of meter. It never changes the stored readings.
+`EnergyCheck` adds up two amounts over the same seconds: the change of the meter's counter and the energy of its readings. It keeps one row per minute in `meter_checks`. It adds nothing across a gap over 30 seconds, a counter that goes down or a change of meter. It never changes the stored readings.

@@ -14,17 +14,20 @@ from . import db, meters, readings, state, tiers
 from .hardware import activity as activity_mod
 from .hardware import bmc, gpupower, gpus as gpus_mod, hwmon, powercap
 from .meters import reader as meter_reader
+from .sensors import RECENT_POWER, RecentPower
 from .stats import is_number
 
 log = logging.getLogger(__name__)
 
 INTERVAL_S = 5
 BMC_INTERVAL_S = 30
+METER_LOW_S = 60  # a meter follows a change of load some seconds late, so it warns only after this long
 
-# Watts at activity 0 and 1, and the value used when the activity input is missing.
-COMPONENT_RANGES = {'ram': (3, 20, 4), 'nvme': (.5, 8, .75), 'network': (3.5, 4.8, 4.15), 'fans': (2.6, 10.08, 3.6)}
+# Watts at activity 0 and 1, and the value used when the activity input is missing. The RAM range and the motherboard default
+# (db.SETTING_DEFAULTS) are set from one server with a wall meter: at idle, about 12 W were left for all of these parts.
+COMPONENT_RANGES = {'ram': (1.5, 4, 2), 'nvme': (.5, 8, .75), 'network': (3.5, 4.8, 4.15), 'fans': (2.6, 10.08, 3.6)}
 # Sum of the fallbacks. The "other components" setting is applied as an offset from this.
-FALLBACK_OTHER_W = 12.5
+FALLBACK_OTHER_W = 10.5
 
 # Cybenetics RM1000x ATX 3.1 report, 115 V: (DC output W, efficiency %).
 RM1000X_115V = ((19.982, 73.993), (39.993, 79.286), (59.993, 82.17), (79.937, 84.221), (99.993, 86.265),
@@ -120,47 +123,48 @@ def estimate_issues(cpu, domains, powercap_errors, dc, mode, efficiency) -> list
 
 
 def meter_rest(meter, cpu, gpus):
-    """(watts the CPU and GPUs do not explain, issues) for a whole-system meter reading."""
+    """(watts the CPU and GPUs do not explain, issues) for a whole-system meter reading. Below 0 when the meter reads less."""
     if meter is None:
         return None, ['The selected power meter has no reading.']
     known = system_estimate(cpu, gpus, 0, None)
     if not known:
         return None, []  # estimate_issues names the missing reading
-    if meter < known['dc_w']:
-        return None, [f'The power meter reads less than the CPU and GPUs together '
-                      f'({meter:.0f} W against {known["dc_w"]:.0f} W).']
     return meter - known['dc_w'], []
 
 
 class HardwareSampler:
     """One 5-second hardware tick: CPU, GPUs, component activity, estimate, selected sensor."""
 
-    def __init__(self, sys_root: str = '/sys', meter: meter_reader.Reader | None = None):
+    def __init__(self, sys_root: str = '/sys', meter: meter_reader.Reader | None = None,
+                 recent: RecentPower | None = None):
         self.sys_root = sys_root
         self.tracker = powercap.Tracker()
         self.counters: dict = {}
         self.meter = meter or meter_reader.READER
         self.check = meter_reader.EnergyCheck()
         self.gpu_power = gpupower.GpuPower(sys_root)
+        self.recent = recent or RECENT_POWER
+        self.low_since: float | None = None  # since when the meter reads less than the CPU and GPUs
 
-    def sample(self, now: float, settings: dict) -> dict:
-        counters, errors = powercap.read_powercap(self.sys_root)
-        domains = self.tracker.update(counters, now)
-        sensors = hwmon.power_sensors(self.sys_root)
-        found, gpu_errors = self.gpu_power.read(now, sensors)
-        cards = gpus_mod.cached()
-        ids = gpus_mod.ids(cards)
-        gpus = sorted(({**g, 'device': ids.get(g['device'], g['device'])} for g in found), key=lambda g: g['device'])
-        cpu = powercap.cpu_package_watts(domains)
+    def _check_rest(self, now: float, meter, rest) -> tuple:
+        """(rest, issues): no rest while the meter reads less than the CPU and GPUs, and a warning when that lasts."""
+        if rest is None or rest >= 0:
+            self.low_since = None
+            return rest, []
+        if self.low_since is None:
+            self.low_since = now
+        if now - self.low_since < METER_LOW_S:
+            return None, []
+        return None, [f'The power meter reads less than the CPU and GPUs together ({meter:.0f} W against {meter - rest:.0f} W).']
+
+    def _estimate(self, now: float, settings: dict, cpu, gpus) -> tuple:
+        """(other watts, PSU efficiency, DC watts, wall watts, components) from the model, for a host without a meter."""
         activity, self.counters = activity_mod.component_activity(self.counters, now, self.sys_root)
-
-        board = settings['estimate_board_w']
-        mode = settings['estimate_efficiency_mode']
+        board, mode = settings['estimate_board_w'], settings['estimate_efficiency_mode']
         components = component_power_model(activity, board)
         components['activity'] = activity
         components['adjustment_w'] = settings['estimate_other_w'] - FALLBACK_OTHER_W
         other = max(0, sum(components[k] for k in COMPONENT_RANGES) + components['adjustment_w'])
-
         estimate = system_estimate(cpu, gpus, board + other, None)
         dc = estimate['dc_w'] if estimate else None
         if mode == 'fixed':
@@ -170,29 +174,45 @@ class HardwareSampler:
         else:
             efficiency = None
         ac = dc / (efficiency / 100) if dc is not None and efficiency else None
-        components['issues'] = (estimate_issues(cpu, domains, errors, dc, mode, efficiency)
-                                + silent_cards(cards, gpus) + gpu_errors)
+        return other, efficiency, dc, ac, components
 
+    def sample(self, now: float, settings: dict) -> dict:
+        counters, errors = powercap.read_powercap(self.sys_root)
+        domains = self.tracker.update(counters, now)
+        sensors = hwmon.power_sensors(self.sys_root)
+        found, gpu_errors = self.gpu_power.read(now, sensors)
+        cards = gpus_mod.cached()
+        ids = gpus_mod.ids(cards)
+        gpus = sorted(({**g, 'device': ids.get(g['device'], g['device'])} for g in found), key=lambda g: g['device'])
+        means = self.recent.take(now)
+        gpus = [{**g, 'watts': means.get(g['device'], g['watts'])} for g in gpus]
+        cpu = powercap.cpu_package_watts(domains)
         selected = settings['power_sensor']
         networked = selected == meters.METER_ID
         reading = self.meter.take(now) if networked else None
         metered = [reading['watts']] if reading else [s['watts'] for s in sensors if s['id'] == selected]
-        modeled = ac
         if selected:
             # A whole-system meter replaces the model: nothing is assumed, and its reading is the wall power.
             watts = metered[0] if len(metered) == 1 else None
             ac = watts if is_number(watts) and watts >= 0 else None
             other, issues = meter_rest(ac, cpu, gpus)
+            other, low = self._check_rest(now, ac, other)
             board = efficiency = dc = None
             # The meter includes every card, so a card without a reading needs no warning here.
-            components = {'source': 'meter', 'issues': issues + estimate_issues(cpu, domains, errors, None, 'none', None)}
+            components = {'source': 'meter',
+                          'issues': issues + low + estimate_issues(cpu, domains, errors, None, 'none', None)}
+        else:
+            board = settings['estimate_board_w']
+            other, efficiency, dc, ac, components = self._estimate(now, settings, cpu, gpus)
+            components['issues'] = (estimate_issues(cpu, domains, errors, dc, settings['estimate_efficiency_mode'], efficiency)
+                                    + silent_cards(cards, gpus) + gpu_errors)
         with db.connect() as c:
             readings.write_powercap(c, now, domains)
             readings.write_estimate(c, now, cpu, gpus, board, other, len(cards), efficiency, dc, ac, components)
             readings.prune(c, now)
             if len(metered) == 1:
                 c.execute('INSERT OR REPLACE INTO power_readings VALUES (?,?,?)', (now, selected, metered[0]))
-            self.check.add(c, reading, modeled)
+            self.check.add(c, reading)
             # The previous minute too: its last energy segment ends with this reading.
             tiers.hw_refresh(c, now - 60, now + 1)
 
