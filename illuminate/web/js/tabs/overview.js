@@ -1,5 +1,5 @@
 import { duration, esc, fmt, rangeLabel, shortGpuId, timeText } from '../format.js';
-import { card, chartGrid, concurrencyCard, details, runningRequests, table, tiles, watts } from '../ui.js';
+import { card, chartGrid, concurrencyCard, details, inputSplit, runningRequests, table, tiles, watts } from '../ui.js';
 
 const CHARTS = ['decode', 'prefillRate', 'waiting', 'estimate_ac_w'];
 const OVERLAY = ['decode', 'prefillRate', 'waiting'];
@@ -106,9 +106,17 @@ export function modelsCard(d) {
   return card('Models', table(rows, ['model', 'state', 'context', 'memory']), { id: 'models' });
 }
 
+function inputLine(t) {
+  const { known, fresh, reuse, mark } = inputSplit(t);
+  if (!known) return `<span>Input tokens <b>${fmt(t.input)}</b></span>`;
+  return `<span><i class="sw blue"></i>New input <b>${mark}${fmt(fresh)}</b></span>
+    <span><i class="sw amber"></i>Cached input <b>${mark}${fmt(t.cached)}</b> (${fmt(reuse, 1)}%)</span>
+    ${t.unknown ? `<span>Unclassified input <b>${fmt(t.unknown)}</b></span>` : ''}`;
+}
+
 export function render(d) {
   const t = d.tokens;
-  const usage = t ? `<section class="card power-meta"><span>Input tokens <b>${fmt(t.input)}</b></span>
+  const usage = t ? `<section class="card power-meta">${inputLine(t)}
     <span>Output tokens <b>${fmt(t.output)}</b></span><span>Total <b>${fmt(t.input + t.output)}</b></span>
     <span>${fmt(t.count)} finished requests in range${t.missing ? ' · incomplete counts' : ''}</span>
     <span>${esc(t.model || 'All models')}</span></section>` : '';
