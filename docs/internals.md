@@ -22,6 +22,7 @@ For contributors. Install and configuration are in the [guide](guide.md).
 | `illuminate/server.py`, `settings.py` | HTTP routes (with the LAN check) and settings validation. |
 | `illuminate/config.py`, `state.py` | Environment settings, and the state that collectors share with the HTTP server (see "Servers other than Radiance"). |
 | `illuminate/db.py` | Schema, connections and stored settings. Request ids and engine start keys are stored as numbers when they read as numbers; the API reports them as text. |
+| `illuminate/gpu_history.py` | The one-time move of older GPU history from PCI addresses to GPU IDs. |
 | `illuminate/mdns.py` | The lookup of `.local` names with multicast DNS, for the requests to servers and power meters. |
 | `illuminate/keepalive.py` | The HTTP connection that the Radiance poll keeps open. |
 | `illuminate/web/` | Dashboard page: `index.html`, `css/`, and ES modules in `js/` (in `js/tabs/`, one file per tab, and `changes.js` for the Settings changes card). `combo.js` is the search box for setting names. `live.js` times the running requests and `livetable.js` draws them. |
@@ -233,7 +234,19 @@ Other choices that keep requests short:
 
 Only PCI devices bound to the `amdgpu`, `nvidia`, `i915` or `xe` driver count as GPUs, so the list leaves out a BMC display adapter. An Intel device without a `hwmon` directory counts as integrated graphics. It does not count as a GPU, because the CPU package power already includes it.
 
-A GPU name is the board maker and the marketing name, for example "ASRock Radeon AI PRO R9700". The maker comes from the PCI subsystem vendor ID. The marketing name comes from the bracketed part of the `lspci` device name, then `rocm-smi`, then sysfs. The dashboard never uses a hex device ID or an `lspci` "Device XXXX" placeholder as a name. A card whose ID is missing from the PCI database shows its PCI address, so the Docker image replaces Debian's old `pci.ids` with the current one at build time (`Dockerfile`); rebuild the image to pick up new cards. When two cards have the same name, the power legend adds the PCI bus and slot, for example "· 2f:00". A pointer over a GPU name in the legend shows the PCI address, IDs, driver and VBIOS version.
+A GPU name is the board maker and the marketing name, for example "ASRock Radeon AI PRO R9700". The maker comes from the PCI subsystem vendor ID. The marketing name comes from the bracketed part of the `lspci` device name, then `rocm-smi`, then sysfs. The dashboard never uses a hex device ID or an `lspci` "Device XXXX" placeholder as a name. A card whose ID is missing from the PCI database shows its PCI address, so the Docker image replaces Debian's old `pci.ids` with the current one at build time (`Dockerfile`); rebuild the image to pick up new cards. When two cards have the same name, the power legend adds the start of the GPU ID, for example "· b767692a". A pointer over a GPU name in the legend shows the unique ID, PCI address, other IDs, driver and VBIOS version.
+
+Illuminate stores a card's history under the card's own ID (`gpu_id`, `hardware/gpus.py`), so the history follows the card to another slot. PCI addresses can also change when another device is added.
+
+| Driver | Source of the ID |
+|---|---|
+| `amdgpu` | sysfs `unique_id`, on GFX9 and newer cards whose driver reports it |
+| `nvidia` | `nvidia-smi --query-gpu=pci.bus_id,uuid` |
+| `i915`, `xe` | sysfs `serial_number` (the PCIe serial number), on Linux 6.18 or later, if the card has one. Not checked on a real Intel card. |
+
+The ID is stored as its 16 or 32 hex digits. A card without an ID, or with the same ID as another card, keeps its PCI address as `gpu_id`. A card that is no longer in the host keeps its history, but its charts show "GPU" and the start of the ID, because names are not stored.
+
+Older versions stored the history under the PCI address. At the first start that finds a card, `gpu_history.py` renames the sensor columns, the power estimate's GPUs, the `gpu.` keys of each settings log and the hidden setting keys. It takes the card that is in a slot at that moment as the one that was always there. It runs once and stores the mapping in the setting `_gpu_ids`. An older version of Illuminate does not show the renamed history.
 
 Board power comes from these sources:
 
@@ -245,7 +258,7 @@ Board power comes from these sources:
 
 The estimate adds the CPU package power and every GPU that reports power. For each card found on the PCI bus without a reading, the Overview shows a warning with the card name. With a power meter chosen, there is no warning because the meter includes the card.
 
-The Hardware tab charts the card sensors below with one chart per sensor and a line per card (named with the card's name and PCI bus), up to four cards per chart. A host with more than four cards gets a further set of charts for each four cards. It does not chart the engine's own per-GPU fields. Its Interconnect section still charts the engine's link rates (`lkUp`, `lkDn`, `lkAr`), which are totals over all cards. The engine reports them as bytes per second, shown as MB/s. The engine does not document these fields; the host-to-GPU, GPU-to-host and GPU-to-GPU meanings are inferred from the engine's `link` counters (`h2d_bytes`, `d2h_bytes`, `ar_bytes`), whose ratios match the charts.
+The Hardware tab charts the card sensors below with one chart per sensor and a line per card (named with the card's name and the start of its ID), up to four cards per chart. A host with more than four cards gets a further set of charts for each four cards. It does not chart the engine's own per-GPU fields. Its Interconnect section still charts the engine's link rates (`lkUp`, `lkDn`, `lkAr`), which are totals over all cards. The engine reports them as bytes per second, shown as MB/s. The engine does not document these fields; the host-to-GPU, GPU-to-host and GPU-to-GPU meanings are inferred from the engine's `link` counters (`h2d_bytes`, `d2h_bytes`, `ar_bytes`), whose ratios match the charts.
 
 ### GPU sensors
 
@@ -263,7 +276,7 @@ A value that a driver lacks leaves its metric out. Intel power comes from the en
 
 The sampler writes its readings every 60 seconds, before each chart request and when the process ends. A crash loses the readings since the last write. When a write fails, the sampler keeps up to 10 minutes of readings and tries again.
 
-The rows go into the engine tier tables with the suffix `_gpu` (`engine_1s_gpu` to `engine_1h_gpu`), with the same tiers and retention as engine samples. A column is `<metric>_<PCI address>`, for example `power_0000_2f_00_0`. There are no mix or histogram tables. The Hardware tab shows one group of charts per card, titled "<card name> · <PCI bus> · sensors", above the engine's own per-GPU charts. These charts ignore the version, concurrency and workload filters. A second that the sampler missed has no row, and the chart breaks its line after a gap of 15 s.
+The rows go into the engine tier tables with the suffix `_gpu` (`engine_1s_gpu` to `engine_1h_gpu`), with the same tiers and retention as engine samples. A column is `<metric>_<GPU ID>`, for example `power_b767692a3e2d8901`, or `power_0000_2f_00_0` for a card without an ID. There are no mix or histogram tables. The Hardware tab shows one group of charts per card, titled "<card name> · <start of the ID> · sensors", above the engine's own per-GPU charts. These charts ignore the version, concurrency and workload filters. A second that the sampler missed has no row, and the chart breaks its line after a gap of 15 s.
 
 Measured on the Mac with fixture rows (two cards, 22 columns): 1.7 ms per second to write all five tiers after one day of history, and 9 MB per day of 1 s rows. Not measured on the server.
 
@@ -281,12 +294,12 @@ A source that the collector cannot read at all logs nothing.
 | `models` | `engine.models.<id>.state`, `.root`, `.max_model_len` | engine `/v1/models` | 30 s |
 | `build` | `engine.cmdline`, `engine.container` (12-character container ID) | `/proc/<pid>/cmdline` and `/proc/<pid>/cgroup` of the engine process | 30 s |
 | `config` | `config.file`, `config.sha256`, `config.<dotted YAML key>`, `config.<...>.override-chat-template_sha256`, `config.<...>.chat-template-kwargs_sha256`, `engine.compose_file`, `engine.image` | the engine's YAML configuration file on the host, the template files it names, and the compose file beside it | 30 s |
-| `gpu` | `gpu.<bus>.power_cap_w`, `.power_cap_default_w`, `.perf_level`, `.power_profile`, `.od.<section>[.<index>]` | amdgpu hwmon `power1_cap`, `power_dpm_force_performance_level`, `pp_power_profile_mode`, `pp_od_clk_voltage` | 30 s |
+| `gpu` | `gpu.<ID>.power_cap_w`, `.power_cap_default_w`, `.perf_level`, `.power_profile`, `.od.<section>[.<index>]` | amdgpu hwmon `power1_cap`, `power_dpm_force_performance_level`, `pp_power_profile_mode`, `pp_od_clk_voltage` | 30 s |
 | `cpu` | `cpu.rapl.<zone>.<constraint>_w`, `cpu.governor`, `cpu.driver`, `cpu.epp`, `cpu.boost`, `cpu.pstate_status`, `cpu.c2_disabled` | powercap constraints, cpufreq policies, `amd_pstate` or `intel_pstate`, cpuidle state 2 | 30 s |
 
 Notes:
 
-- `<bus>` is the PCI bus and device, for example `2f:00`. A card in a PCI domain other than `0000` keeps the domain.
+- `<ID>` is the GPU ID (see [GPUs](#gpus)). For a card without one, it is the PCI bus and device, for example `2f:00`, with the domain if that is not `0000`.
 - The engine process is the process with the lowest PID whose command line has a `--config` option and contains "radiance". An init wrapper such as `docker-init` also matches, because its command line ends with the engine's. The collector skips it. The collector replaces the value of each option with a secret-looking name (see below), for example `--api-key`, with a hash.
 - When the CPUs do not agree on a cpufreq value, the value lists each value with its count, for example `performance: 30, powersave: 2`.
 - `pp_od_clk_voltage` has a different layout on each GPU generation. The collector stores each section and line as it is and skips `OD_RANGE`, which holds limits, not settings.

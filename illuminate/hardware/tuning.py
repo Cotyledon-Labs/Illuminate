@@ -61,15 +61,21 @@ def parse_overdrive(text: str) -> dict:
     return values
 
 
+def setting_prefix(address: str, gpu_id: str | None = None) -> str:
+    """The start of a card's settings log keys: 'gpu.b767692a3e2d8901.', or 'gpu.2f:00.' without an ID of its own."""
+    return f'gpu.{gpu_id if gpu_id and gpu_id != address else _short_address(address)}.'
+
+
 def _short_address(address: str) -> str:
     """'2f:00' for 0000:2f:00.0; other PCI domains keep the domain."""
     domain, bus_device = address[:4], address[5:10]
     return bus_device if domain == '0000' else f'{domain}:{bus_device}'
 
 
-def gpu_settings(sys_root: str = '/sys') -> tuple[dict, list]:
+def gpu_settings(sys_root: str = '/sys', ids: dict | None = None) -> tuple[dict, list]:
     """Power cap, performance level, power profile and overdrive table of each amdgpu card.
 
+    `ids` is gpus.ids(): a key names the card by its own ID, or by its bus when it has none.
     Returns (values, errors). A missing or malformed file leaves its key out. Only permission
     errors are reported, because overdrive files are absent or empty when overdrive is off.
     """
@@ -79,7 +85,7 @@ def gpu_settings(sys_root: str = '/sys') -> tuple[dict, list]:
         if not address or os.path.basename(os.path.realpath(os.path.join(device, 'driver'))) != 'amdgpu':
             continue
         short = _short_address(address)
-        prefix = f'gpu.{short}.'
+        prefix = setting_prefix(address, (ids or {}).get(address))
 
         def read(path):
             try:

@@ -70,7 +70,7 @@ const GPU_METRICS = {
   busy: ['Utilization', '%'],
   fan: ['Fan', ''],
 };
-// Per-card sensor columns (sensors.py) are named <metric>_<PCI address with _ for : and .>.
+// Per-card sensor columns (sensors.py) are named <metric>_<GPU ID>, or <metric>_<PCI address with _ for : and .> for a card without an ID.
 const SENSOR_METRICS = {
   power: ['Board power', 'W'],
   edge: ['Edge temperature', '°C'],
@@ -88,14 +88,16 @@ const SENSOR_METRICS = {
 // Counts are drawn on integer axes.
 export const COUNT_KEYS = new Set(['running', 'waiting', 'preempted']);
 
-// The metric of a per-card sensor column (`power_0000_2f_00_0` -> `power`), or null.
-export const sensorMetric = (key) => /^([a-z]+)_[0-9a-f]{4}_[0-9a-f]{2}_[0-9a-f]{2}_[0-7]$/.exec(key)?.[1] ?? null;
+// The metric of a per-card sensor column (`power_b767692a3e2d8901` -> `power`), or null.
+export const sensorMetric = (key) => /^([a-z]+)_(?:[0-9a-f]{16}|[0-9a-f]{32}|[0-9a-f]{4}_[0-9a-f]{2}_[0-9a-f]{2}_[0-7])$/.exec(key)?.[1] ?? null;
+// What tells equal cards apart in a label: the start of the GPU ID, or the PCI bus and device (gpus.short_id).
+export const shortGpuId = (id) => (id.includes(':') ? id.slice(5, 10) : id.slice(0, 8));
 export const SENSOR_ORDER = Object.keys(SENSOR_METRICS);
 
 export function metric(key) {
   const gpu = /^([a-z]+)(\d+)$/.exec(key);
-  const sensor = /^([a-z]+)_[0-9a-f]{4}_[0-9a-f]{2}_[0-9a-f]{2}_[0-7]$/.exec(key);
-  const found = METRICS[key] || (gpu && GPU_METRICS[gpu[1]]) || (sensor && SENSOR_METRICS[sensor[1]]);
+  const sensor = sensorMetric(key);
+  const found = METRICS[key] || (gpu && GPU_METRICS[gpu[1]]) || SENSOR_METRICS[sensor];
   const [label, unit = '', scale = 1] = found || [humanize(key), ''];
   return { label, unit, scale };
 }

@@ -209,6 +209,8 @@ To follow the newest version from then on, run `git checkout main && git pull`, 
 
 Your history, `servers.json` and keys are in `~/illuminate-data` by default, outside the project folder. If they are in `data/` inside it, `git pull` does not touch them. Move `data/` out before you delete or replace the folder.
 
+The first start of a version that tracks GPUs by their unique ID moves the older GPU history from the PCI address to the card that is in that slot. An older version does not show the moved history, so copy the data folder first if you may go back. See [internals.md](internals.md#gpus).
+
 ## HTTPS
 
 The dashboard serves plain HTTP by default.
