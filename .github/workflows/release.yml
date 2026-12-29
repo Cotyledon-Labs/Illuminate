@@ -98,4 +98,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.version.outputs.tag }}
     steps:
-      - run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release/$TAG"
+      # When failed jobs run again, the first attempt has deleted the branch already.
+      - run: |
+          branch=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/release/$TAG" -q '.[].ref | select(. == "refs/heads/release/" + env.TAG)')
+          [ -z "$branch" ] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/$branch"
