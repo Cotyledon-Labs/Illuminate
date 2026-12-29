@@ -7,6 +7,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import mdns
+
 
 class Client:
     """`open` works like urllib.request.urlopen for a GET. One thread uses it, for one server."""
@@ -24,8 +26,7 @@ class Client:
         if self._connection is None:
             if url.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(url.netloc):
                 return urllib.request.urlopen(request, timeout=timeout)
-            kind = http.client.HTTPSConnection if url.scheme == 'https' else http.client.HTTPConnection
-            self._connection = kind(url.hostname, url.port, timeout=timeout)
+            self._connection = mdns.connection(url.scheme, url.hostname, url.port, timeout=timeout)
         reused = self._connection.sock is not None  # None: new, or the server said that it closes the connection
         try:
             try:

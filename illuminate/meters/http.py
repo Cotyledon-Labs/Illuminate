@@ -14,6 +14,7 @@ import threading
 import urllib.parse
 
 from .base import Meter, MeterError, Reading
+from .. import mdns
 
 AUTHS = ('none', 'basic', 'digest', 'bearer')
 POWER_UNITS = {'W': 1, 'kW': 1000, 'mW': .001}  # to watts
@@ -124,8 +125,7 @@ class HttpMeter(Meter):
 
         http.client follows no redirect, which could carry the login to another device, and uses no proxy. Its own
         timeout restarts with each byte, so a timer ends the connection of a device that answers too slowly."""
-        kind = http.client.HTTPSConnection if self.address.scheme == 'https' else http.client.HTTPConnection
-        connection = kind(self.address.hostname, self.address.port, timeout=TIMEOUT_S)
+        connection = mdns.connection(self.address.scheme, self.address.hostname, self.address.port, timeout=TIMEOUT_S)
         late = threading.Event()
         held: list = []
 
@@ -147,6 +147,9 @@ class HttpMeter(Meter):
             connection.request('GET', self.target, headers=headers)
             with connection.getresponse() as reply:
                 result = reply.status, reply.headers.get('WWW-Authenticate', ''), reply.read(MAX_BODY + 1)
+        except socket.gaierror:
+            raise MeterError(f'Cannot find {self.address.hostname} on the network. '
+                             'Check the name, or enter the IP address of the meter.') from None
         except (OSError, http.client.HTTPException) as e:
             reason = f'no full reply in {TIMEOUT_S} s' if late.is_set() else e or type(e).__name__
             raise MeterError(f'Cannot reach the meter: {reason}') from None
