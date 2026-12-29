@@ -70,15 +70,18 @@ function compareCard(d) {
   const shared = c.rows.some((r) => r.shared_pct != null);
   const head = ['Value', 'Time', 'Working time', 'Decode mean', 'Decode P95', 'Prefill mean', 'Prefill P95', 'Working power', 'Idle power', 'Output tokens', 'Tokens per joule',
     ...(shared ? ['Other model working'] : [])];
-  const watts = (w) => (w == null ? '—' : `${fmt(w, 0)} W`);
+  // Only a table with both sources marks the estimates: else the note under it says where all the values come from.
+  const about = (text, estimated) => (c.power_source === 'mixed' && estimated && text !== '—' ? `≈${text}` : text);
+  const watts = (w, estimated) => about(w == null ? '—' : `${fmt(w, 0)} W`, estimated);
   const time = (s) => (s ? duration(s) : '0 s');
   const rows = c.rows.map((r) => `<tr><td>${clip(settingText(r.value), 'value')}</td>` + [time(r.seconds), time(r.working_seconds), stat(r.decode, 'mean'), stat(r.decode, 'p95'),
-    stat(r.prefill, 'mean'), stat(r.prefill, 'p95'), watts(r.working_watts), watts(r.idle_watts), fmt(r.out_tokens, 0),
-    fmt(r.tokens_per_joule), ...(shared ? [r.shared_pct == null ? '—' : `${fmt(r.shared_pct, 1)}%`] : [])].map(cell).join('') + '</tr>').join('');
-  const source = c.power_source === 'sensor' ? 'the power meter' : 'the estimate';
+    stat(r.prefill, 'mean'), stat(r.prefill, 'p95'), watts(r.working_watts, r.working_estimated), watts(r.idle_watts, r.idle_estimated), fmt(r.out_tokens, 0),
+    about(fmt(r.tokens_per_joule), r.working_estimated), ...(shared ? [r.shared_pct == null ? '—' : `${fmt(r.shared_pct, 1)}%`] : [])].map(cell).join('') + '</tr>').join('');
+  const source = { meter: 'the power meter.', estimate: 'the estimate.',
+    mixed: 'the power meter, or from the estimate for the time without a meter. A "≈" marks each value that uses the estimate.' }[c.power_source];
   const note = shared ? ' Wall power and energy are the whole host\'s, so working time shared with another model lowers tokens per joule.' : '';
   return card('Compare one setting', `${pick}<div class="table-wrap"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="muted">Each row covers the time in this range when the setting had that value, inside the other filters. Wall power from ${source}. Tokens per joule: generated tokens of the requests that finished in that time, divided by the wall energy used while the engine worked. Idle time does not count. A concurrency or workload filter leaves tokens per joule empty, because one request can run through several of them.${note}</p>`);
+    <p class="muted">Each row covers the time in this range when the setting had that value, inside the other filters. Wall power from ${source} Tokens per joule: generated tokens of the requests that finished in that time, divided by the wall energy used while the engine worked. Idle time does not count. A concurrency or workload filter leaves tokens per joule empty, because one request can run through several of them.${note}</p>`);
 }
 
 // The difference view loads other versions on demand; `ctx.fetch` replaces fetch in tests.
