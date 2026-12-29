@@ -281,6 +281,15 @@ Illuminate does not start without `servers.json`. At most one entry can have the
 
 llama.cpp needs the `--metrics` option for the rate charts. Its slot table shows unless it started with `--no-slots`.
 
+### Names on your network
+
+The `url` of a server and the address of a power meter can hold a name, such as `http://gpubox.local:8000` or `http://gpubox.lan:8000`. Illuminate looks up the name from its own host, not from your browser.
+
+- **`name.local`**: Illuminate asks the network with multicast DNS (mDNS). Without an answer, it asks the host's DNS server.
+- **Any other name**, such as `gpubox.lan` or `gpu.corp.local`: the host's DNS server must know it.
+
+For mDNS, the container must use the host's network, as in `compose.yaml`. If the host and the device are on different VLANs, your router must pass mDNS between them. If the host has a firewall, it must accept UDP replies from port 5353.
+
 ### .env
 
 | Variable                     | Default             | Meaning                                                                                                                                                                                                                                           |
@@ -309,12 +318,14 @@ The Settings tab holds the rest: the wall power source, power estimate inputs, e
 A smart plug that feeds the whole computer can give the wall power. Illuminate asks it every second. You need the plug's address on your network, and its password if you set one.
 
 1. Open the **Settings** tab. Under **System power**, set **Wall power source** to **Meter on the network (smart plug)**.
-2. Select the kind of meter. For a Shelly plug of generation 2 or later (Gen4 too), enter only its IP address. For another meter, enter the full URL that returns its readings as JSON.
+2. Select the kind of meter. For a Shelly plug of generation 2 or later (Gen4 too), enter only its IP address or its name, such as `plug.local`. For another meter, enter the full URL that returns its readings as JSON.
 3. Select the login. A Shelly plug with a password uses **User and password (digest)** with the user `admin`.
 4. Select **Test connection**. The page shows the reply of the meter and lists each number in it.
 5. Select the field and the unit of the current power. For a Shelly plug these are already `apower` and W.
 6. Optional: select the field and the unit of the total energy. For a Shelly plug these are already `aenergy › total` and Wh.
 7. Select **Save**.
+
+A meter name follows the same rules as a server name. See [Names on your network](#names-on-your-network). If the name does not work, enter the IP address and reserve it in your router.
 
 From then on the meter's reading is the wall power. If the meter does not answer, the wall power is empty for that time. Illuminate does not fill the gap with the estimate.
 

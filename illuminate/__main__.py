@@ -6,7 +6,7 @@ import os
 import signal
 import threading
 
-from . import auth, config, db, power, sensors, server, servers, state, tls
+from . import auth, config, db, mdns, power, sensors, server, servers, state, tls
 from .hardware import gpus
 from .meters import reader as meter_reader
 
@@ -40,6 +40,7 @@ def main() -> None:  # pragma: no cover - process wiring; each part is tested on
         httpd = server.make_server(cfg.bind, cfg.port, cfg.lan_only, files, login)
     except OSError as e:
         raise SystemExit(f'cannot serve on {cfg.bind}:{cfg.port}: {e}') from None
+    mdns.install()
     servers.start_all(cfg, entries)
     for target, args in ((power.collect_hardware_forever, ()),
                          (meter_reader.collect_forever, ()),

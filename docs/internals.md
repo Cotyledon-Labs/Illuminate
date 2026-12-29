@@ -22,6 +22,7 @@ For contributors. Install and configuration are in the [guide](guide.md).
 | `illuminate/server.py`, `settings.py` | HTTP routes (with the LAN check) and settings validation. |
 | `illuminate/config.py`, `state.py` | Environment settings, and the state that collectors share with the HTTP server (see "Servers other than Radiance"). |
 | `illuminate/db.py` | Schema, connections and stored settings. Request ids and engine start keys are stored as numbers when they read as numbers; the API reports them as text. |
+| `illuminate/mdns.py` | The lookup of `.local` names with multicast DNS, for the requests to servers and power meters. |
 | `illuminate/keepalive.py` | The HTTP connection that the Radiance poll keeps open. |
 | `illuminate/web/` | Dashboard page: `index.html`, `css/`, and ES modules in `js/` (in `js/tabs/`, one file per tab, and `changes.js` for the Settings changes card). `combo.js` is the search box for setting names. `live.js` times the running requests and `livetable.js` draws them. |
 | `tests/` | Python tests (`test_*.py`) and browser-code tests (`js/*.test.mjs`). |
