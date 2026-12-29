@@ -43,7 +43,6 @@ CREATE TABLE IF NOT EXISTS config_files(path TEXT, ts REAL, sha256 TEXT, text TE
 # What belongs to the host, whatever the servers: settings and hardware power. Only history.db has these tables.
 # A server's file attaches history.db, so a query that names one of them finds it there (see connect()).
 HOST_SCHEMA = '''
-CREATE TABLE IF NOT EXISTS power_readings(ts REAL PRIMARY KEY, sensor TEXT, watts REAL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 -- Hardware power series per minute, 10 minutes and hour; see tiers.HW_SERIES. Energy in joules.
 CREATE TABLE IF NOT EXISTS hw_1m(key TEXT, ts INTEGER, n INTEGER, total REAL, low REAL, high REAL, energy REAL,

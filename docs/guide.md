@@ -136,7 +136,7 @@ Each GPU sensor has a chart with one line per card. The interconnect rates, CPU 
 
 This tab compares speed by engine version and by the values of one setting. It also holds the engine history, the settings log and the versions of the configuration file.
 
-"Compare one setting" has one row for each value that the setting held in the range. Wall power has one column for the time when the engine worked and one for idle time. Tokens per joule counts only the working time. Different loads still affect it, because several requests at once usually use energy better than one. To compare at equal load, set the concurrency filter and compare speed and working power. Tokens per joule is then empty, because one request can run at several levels.
+"Compare one setting" has one row for each value that the setting held in the range. Wall power has one column for the time when the engine worked and one for idle time. Tokens per joule counts only the working time. Time from before you chose a power meter uses the estimate, and a "≈" marks those values when the table holds both. The estimate can be some watts off, so compare a marked value with a measured one carefully. Different loads still affect it, because several requests at once usually use energy better than one. To compare at equal load, set the concurrency filter and compare speed and working power. Tokens per joule is then empty, because one request can run at several levels.
 
 ![Analysis tab: the Compare one setting table for four engine starts](images/compare.png)
 

@@ -78,7 +78,7 @@ def analysis(v: View, result: dict) -> list:
     result['compare_keys'] = settings_log.changed_keys(c, v.start, v.end)
     if v.params.get('compare'):
         result['comparison'] = compare_setting(c, v.params['compare'], v.start, v.end, v.now, v.spans, v.filters,
-                                               v.model, v.settings['power_sensor'])
+                                               v.model)
     versions = settings_log.file_versions(c)
     result['config_files'] = versions
     if versions:

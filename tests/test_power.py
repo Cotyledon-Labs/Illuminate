@@ -110,7 +110,7 @@ class SamplerTests(DbTest):
         with open(self.package + '/energy_uj', 'w') as f:
             f.write('11000000')
         result = sampler.sample(105, settings)
-        self.assertEqual(self.sql('SELECT watts FROM power_readings ORDER BY ts'), [(400,), (400,)])
+        self.assertEqual(self.sql('SELECT ac_w FROM estimate ORDER BY ts'), [(400,), (400,)])
         # The meter is the wall power; what CPU and GPUs do not explain is everything else.
         self.assertEqual((result['ac_w'], result['dc_w']), (400, None))
         self.assertEqual(result['components'], {'source': 'meter', 'issues': []})
