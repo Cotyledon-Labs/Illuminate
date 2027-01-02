@@ -74,7 +74,9 @@ Every history tab shares the same selection. You can choose **All time** or a cu
 
 To see everything from one engine version, choose **All time** and set **Filters → Engine version**.
 
-Overview and Tokens count all models unless you select one in **Filters**. The totals follow engine version, engine start and setting filters. They include every recorded request that finished in the range.
+When a server has several models, the top bar has a **Model** menu. **All models (average)** is the default: the charts average the readings of every model. Select a model to see only its tiles, charts and requests.
+
+Overview and Tokens count all models unless you select one in the **Model** menu. The totals follow engine version, engine start and setting filters. They include every recorded request that finished in the range.
 
 The charts use your browser's local time. Choose **Day**, **Week** or **Month** to group output tokens by request finish time. Weeks start on Monday. The arrows on **Daily output** move three months at a time. Hover over a square for the date and count.
 
@@ -260,7 +262,7 @@ The page gets all its data over HTTP, and scripts can use the same routes.
 | `GET /api/raw`                             | Raw samples            |
 | `GET /export`                              | Requests as CSV        |
 
-Add `server=<id>` to choose a server other than the first one.
+Add `server=<id>` to choose a server other than the first one. Add `model=<id>` to choose a model. Without it, `/api/live`, `/api/experts` and `/api/kv` cover every loaded model, and the stored data comes from the model that finished a request last.
 
 With a login set, send the password as a token:
 
@@ -283,7 +285,7 @@ With a self-signed certificate, use `https://` and add `-k`. A wrong token count
 | `url`         | Base URL. The container shares the host network, so `http://127.0.0.1:<port>` reaches a server on the host.                                                                                                                                                                                                                                                                                                              |
 | `api_key_env` | Optional. The name of the variable in `.env` that holds the key, for example `RADIANCE_API_KEY`. Keys never go in `servers.json`.                                                                                                                                                                                                                                                                                        |
 | `local`       | Optional, default `true`. Set `false` for a server on another machine. It then has no Hardware tab.                                                                                                                                                                                                                                                                                                                      |
-| `options`     | Optional. `interval_s` is the poll interval in seconds, from 0.05 to 10 (default 0.5, 2 for Ollama and 0.2 for Radiance). Each poll reads only what changes fast. The version, settings and model list are read every 5 seconds. `model` picks the primary Radiance model, or the model of every Basalt request. `config_file` is the host path of the server's configuration file, for when the automatic search fails. |
+| `options`     | Optional. `interval_s` is the poll interval in seconds, from 0.05 to 10 (default 0.5, 2 for Ollama and 0.2 for Radiance). Each poll reads only what changes fast. The version, settings and model list are read every 5 seconds. `model` picks the model of every Basalt request. `config_file` is the host path of the server's configuration file, for when the automatic search fails. |
 
 Illuminate does not start without `servers.json`. At most one entry can have the type `radiance`. A mistake in the file stops Illuminate at start with a message that names the entry.
 
@@ -424,4 +426,4 @@ npm run coverage
 - Rates for the servers other than Radiance are averages between two polls (0.5 seconds by default). A finished request that Illuminate sees from a slot has a time to first token only if a poll caught the first token. Its speed counts only the tokens after that poll, and a request seen once has no speed.
 - The wall power estimate models the motherboard, RAM, NVMe, network and fans. Without a power meter, Illuminate measures only CPU and GPU power. The default watts come from one server with a wall meter, so another computer can differ. Change them in the Settings tab. New defaults apply to new samples only.
 - Support for Shelly plugs follows Shelly's API documentation. It is not tested on a real plug yet.
-- With several Radiance models, the tiles use the primary model only. Wall power and CPU power are host totals.
+- With **All models (average)**, the tiles show total running requests, waiting requests and KV cache use. They average the hit rates, and the speeds of the models that are working. The expert residency and link counters show one model. Wall power and CPU power are host totals.

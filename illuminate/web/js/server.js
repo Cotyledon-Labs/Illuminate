@@ -21,3 +21,11 @@ export function selectorHtml(servers, selected) {
   const options = servers.map((s) => `<option value="${esc(s.id)}"${s.id === selected ? ' selected' : ''}>${esc(s.id)} (${esc(s.type)})</option>`).join('');
   return `<label class="server-pick"><span class="bar-word">Server</span> <select id="serverSelect">${options}</select></label>`;
 }
+
+// The model menu, once the server has several models: their average, or one of them.
+export function modelSelectorHtml(models, selected) {
+  if (!models || models.length < 2) return '';
+  const option = (value, text) => `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${esc(text)}</option>`;
+  const options = [option('', 'All models (average)'), ...models.map((name) => option(name, name))].join('');
+  return `<label class="server-pick"><span class="bar-word">Model</span> <select id="modelSelect">${options}</select></label>`;
+}

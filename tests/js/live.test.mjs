@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { FADE_S, LiveRequests } from '../../illuminate/web/js/live.js';
+import { FADE_S, LiveRequests, onlyModel } from '../../illuminate/web/js/live.js';
 import { arrange, clockText, patchRows } from '../../illuminate/web/js/livetable.js';
 
 test('timer text fits its column: seconds with tenths, then minutes:seconds up to 99:59', () => {
@@ -355,4 +355,12 @@ test('a slot line flashes when another request takes it over, and only then', ()
   assert.equal(flashes()[0], first);  // filling a free line is no handover: no new flash
   at(9.2, [{ ...decoding, id: 100, slot: 0 }]);
   assert.notEqual(flashes()[0], first);  // the next handover: a new element restarts the animation
+});
+
+test('the running-requests card shows the chosen model only', () => {
+  const rows = [{ key: 'a', model: 'a' }, { key: 'b', model: 'b' }];
+  const slots = { a: 2, b: 4 };
+  assert.deepEqual(onlyModel(rows, slots, ''), [rows, slots]);
+  assert.deepEqual(onlyModel(rows, slots, 'b'), [[rows[1]], { b: 4 }]);
+  assert.deepEqual(onlyModel(rows, slots, 'gone'), [[], {}]);
 });

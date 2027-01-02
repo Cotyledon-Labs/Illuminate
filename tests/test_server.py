@@ -144,8 +144,11 @@ class ServerTests(DbTest):
         self.add_requests(('e', 'r1', now - 3, json.dumps({'id': 'r1', 'at': now - 3, 'out': 5})),
                           ('e@other', 'r1', now - 2, json.dumps({'id': 'r1', 'at': now - 2, 'out': 7})))
         server.state.view('').latest_by_model.update({'flashnext': (now - 2, {'version': 'plain'}), 'other': (now - 1, {'version': 'other'})})
-        # Without `model`, the routes read the plain tables' model, so polls of other models do not flip them.
-        self.assertEqual(json.loads(self.get('/api/live')[2])['data']['version'], 'plain')
+        # Without `model`: the live routes cover every model, the stored ones the model that finished a request last.
+        self.assertEqual(json.loads(self.get('/api/live')[2]),
+                         {'ts': now - 1, 'data': {'version': 'plain'}})
+        self.assertEqual(self.get('/export')[2].decode().count(',7,'), 1)
+        self.assertEqual(json.loads(self.get('/api/live?model=flashnext')[2])['data']['version'], 'plain')
         self.assertEqual(json.loads(self.get('/api/live?model=other')[2])['data']['version'], 'other')
         self.assertEqual(self.get('/export?model=other')[2].decode().count('r1'), 1)
         compare = json.loads(self.get(f'/api/compare?a_start={now - 10}&a_end={now}&b_start=1&b_end=2&model=other')[2])

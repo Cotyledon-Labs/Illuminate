@@ -92,7 +92,8 @@ export function histogram(counts) {
 export function finishedTable(d, ui, query = '') {
   const download = new URLSearchParams(query);
   // The most-used model can change with the range. Export the one on screen.
-  if (d.models?.selected) download.set('model', d.models.selected);
+  const several = (d.models?.available?.length ?? 0) > 1;
+  if (d.models?.selected || several) download.set('model', d.models.selected || '*');
   const v = d.request_page || { page: 0, pages: 1, size: ui.pageSize, total: 0 };
   ui.page = v.page;  // the server pulls a page past the end back in
   const from = v.total ? v.page * v.size + 1 : 0;

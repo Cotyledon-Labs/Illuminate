@@ -41,17 +41,17 @@ class RadianceAdapter(Adapter):
     @classmethod
     def build(cls, entry, cfg: Config):
         return cls(dataclasses.replace(
-            cfg, engine_url=entry.url, api_key=entry.api_key, model=entry.options.get('model') or cfg.model,
+            cfg, engine_url=entry.url, api_key=entry.api_key,
             live_interval_s=float(entry.options.get('interval_s', cfg.live_interval_s)), server_id=entry.id,
             engine_config_path=entry.options.get('config_file') or None))
 
     def probe(self) -> frozenset:
         found = set()
-        resident = collector.resident_models(self.cfg)  # raises OSError when the engine is unreachable
+        resident, _ = collector.served_models(self.cfg)  # raises OSError when the engine is unreachable
         found.add('models')
-        model = self.cfg.model or (sorted(resident)[0] if resident else '')
-        if not model:
+        if not resident:
             return frozenset(found)  # no model is loaded, so /history has nothing to show yet
+        model = sorted(resident)[0]
         history = collector.fetch_history(self.cfg, model, time.time(), collector.LIVE_TIMEOUT_S)
         live = history.get('live') or {}
         if 't' in history and 'c' in history:

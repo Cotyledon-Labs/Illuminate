@@ -162,6 +162,24 @@ def plain_model(c):
     return row[0] if row else None
 
 
+MERGED = '_all'  # the suffix of the views that hold every model's rows (merge_models)
+
+
+def merge_models(c, suffixes: list) -> str:
+    """Make temporary views over the models' tables, so that a query reads them as one model. Returns their suffix.
+
+    A bucket then averages the readings of every model. A model's table lacks the fields that it never reported."""
+    for name, _ in db.MODEL_TABLES:
+        tables = [(name + s, [r[1] for r in c.execute(f'PRAGMA table_info({name + s})')]) for s in suffixes]
+        every = list(dict.fromkeys(col for _, cols in tables for col in cols))
+        parts = ' UNION ALL '.join(
+            'SELECT ' + ', '.join(f'"{col}"' if col in cols else f'NULL AS "{col}"' for col in every) + f' FROM {table}'
+            for table, cols in tables)
+        c.execute(f'DROP VIEW IF EXISTS temp.{name}{MERGED}')
+        c.execute(f'CREATE TEMP VIEW {name}{MERGED} AS {parts}')
+    return MERGED
+
+
 def model_suffixes(c) -> dict:
     """{model: suffix} of every model with stored samples."""
     return dict(c.execute('SELECT model, suffix FROM models'))

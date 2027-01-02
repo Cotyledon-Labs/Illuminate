@@ -92,6 +92,7 @@ class RegistryTests(unittest.TestCase):
 class ProbeTests(unittest.TestCase):
     def probe(self, history, found_engine=None, **env):
         with patch.object(engine, 'resident_models', return_value={'flashnext'}), \
+                patch.object(engine, 'engine_status', return_value={}), \
                 patch.object(engine, 'fetch_history', return_value=history), \
                 patch.object(radiance_host, 'find_engine', return_value=found_engine):
             return adapter.create('radiance', cfg(**env)).probe()
@@ -117,18 +118,20 @@ class ProbeTests(unittest.TestCase):
         self.assertIn('config_log', self.probe({}, engine_config_path='/etc/engine.yaml'))
         self.assertNotIn('config_log', self.probe({}))
 
-    def test_without_a_named_model_probe_asks_about_the_first_resident_one(self):
-        with patch.object(engine, 'resident_models', return_value={'b', 'a'}), \
+    def test_probe_asks_about_a_model_the_engine_serves(self):
+        with patch.object(engine, 'resident_models', return_value={'b', 'a', 'default'}), \
+                patch.object(engine, 'engine_status', return_value={'models': [{'aliases': ['default']}]}), \
                 patch.object(engine, 'fetch_history', return_value={'requests': []}) as fetch, \
                 patch.object(radiance_host, 'find_engine', return_value=None):
-            found = adapter.create('radiance', cfg(model='')).probe()
+            found = adapter.create('radiance', cfg()).probe()
         self.assertEqual(fetch.call_args.args[1], 'a')
         self.assertIn('requests', found)
 
-    def test_without_a_named_model_and_none_loaded_probe_serves_only_models(self):
+    def test_with_none_loaded_probe_serves_only_models(self):
         with patch.object(engine, 'resident_models', return_value=set()), \
+                patch.object(engine, 'engine_status', return_value={}), \
                 patch.object(engine, 'fetch_history') as fetch:
-            found = adapter.create('radiance', cfg(model='')).probe()
+            found = adapter.create('radiance', cfg()).probe()
         fetch.assert_not_called()
         self.assertEqual(found, frozenset({'models'}))
 

@@ -13,7 +13,6 @@ class Config:
     lan_only: bool = True  # answer only clients on a private network (server.is_lan)
     # The Radiance server's own values. Illuminate fills them from its servers.json entry (servers.build).
     engine_url: str = 'http://127.0.0.1:8000'
-    model: str = ''  # empty: the collector takes the model that owns the plain tables, else the first resident one
     api_key: str = ''
     server_id: str = ''  # the servers.json id of this server: what its collector's state is filed under
     live_interval_s: float = 0.2  # the engine takes about 5 readings a second

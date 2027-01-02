@@ -18,7 +18,7 @@ KEY = b'k' * 32
 
 def cfg(**values):
     """A Config. `values` are fields of the Radiance entry in servers.json, as servers.build sets them."""
-    return dataclasses.replace(config.load({'DB': '/tmp/x.db'}), **{'api_key': 'secret', 'model': 'flashnext', **values})
+    return dataclasses.replace(config.load({'DB': '/tmp/x.db'}), **{'api_key': 'secret', **values})
 
 
 class Reply(io.BytesIO):
@@ -53,7 +53,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_defaults_and_required_key(self):
         c = cfg()
-        self.assertEqual((c.engine_url, c.port, c.model, c.engine_config_path), ('http://127.0.0.1:8000', 8001, 'flashnext', None))
+        self.assertEqual((c.engine_url, c.port, c.engine_config_path), ('http://127.0.0.1:8000', 8001, None))
         self.assertEqual(c.live_interval_s, 0.2)
         self.assertEqual(cfg(live_interval_s=2).live_interval_s, 2)
 
@@ -95,6 +95,7 @@ class CollectorTests(DbTest):
         state.reset_views()
         self.resident_patch = patch.object(engine, 'resident_models', return_value=set())
         self.resident = self.resident_patch.start()
+        self.fleet = patch.object(engine, 'engine_status', return_value={}).start()
         self.addCleanup(patch.stopall)
 
     def live(self, model='flashnext'):
@@ -129,7 +130,7 @@ class CollectorTests(DbTest):
         now = self.now
         self.sample(now - 100, running=1)
         before = state.view('').live.revision
-        self.poll(engine.Collector(cfg(), KEY), self.payload(now), now)
+        self.poll(engine.Collector(cfg(), KEY, 'flashnext'), self.payload(now), now)
         req, timeout = self.calls[0]
         self.assertEqual(self.since(), math.floor(now - 100) + 1 - engine.OVERLAP_S)
         self.assertEqual((timeout, req.get_header('Authorization')), (engine.CATCH_UP_TIMEOUT_S, 'Bearer secret'))
@@ -152,7 +153,7 @@ class CollectorTests(DbTest):
 
     def test_cache_uses_the_finished_count_or_the_last_observation_of_that_request(self):
         now = self.now
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         self.reading(collector, 0, requests=[{'id': i, 'prompt': 80, 'cached': 40} for i in range(4)])
         self.poll(collector, {'t': [now + 1], 'live': {'started_at': 'e'}, 'requests': [
             {'id': 0, 'at': now + .5, 'prompt': 80},
@@ -166,7 +167,7 @@ class CollectorTests(DbTest):
 
     def test_later_polls_ask_only_for_newer_readings_and_skip_repeats(self):
         now = self.now
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         self.poll(collector, self.payload(now), now)
         live_before, rows_before = state.view('').live.revision, self.sql('SELECT count(*) FROM engine_meta')
         # Nothing new since the newest reading: the engine has not sampled again.
@@ -192,7 +193,7 @@ class CollectorTests(DbTest):
         self.poll(collector, reply, self.now + (offset if at is None else at))
 
     def test_complete_seconds_are_written_together_every_few_seconds_and_none_is_lost(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         with patch.object(engine.tiers, 'write', wraps=tiers.write) as write:
             for i in range(2 * tiers.WRITE_S + 1):
                 self.reading(collector, i)
@@ -200,7 +201,7 @@ class CollectorTests(DbTest):
         self.assertEqual(self.seconds(), list(range(2 * tiers.WRITE_S)))
 
     def test_a_save_writes_the_complete_seconds_from_another_thread_and_the_poll_goes_on(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         collector.held.save()  # nothing held yet
         for i in range(3):
             self.reading(collector, i)
@@ -213,7 +214,7 @@ class CollectorTests(DbTest):
         self.assertEqual(self.seconds(), list(range(tiers.WRITE_S)))
 
     def test_a_save_does_not_wait_for_a_poll_that_holds_the_readings(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         for i in range(3):
             self.reading(collector, i)
         with collector.held.lock, patch.object(state, 'SAVE_WAIT_S', .01):
@@ -224,32 +225,32 @@ class CollectorTests(DbTest):
         self.assertEqual(self.seconds(), [])
 
     def test_the_next_poll_comes_just_after_the_next_reading(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         self.assertEqual(collector.wait(self.now), .2)  # no reading yet
         collector.cursor = self.now
         for age, wait in ((.01, .22), (.15, .08), (.22, engine.AGAIN_S), (.39, engine.AGAIN_S),  # late: ask again soon
                           (.5, .2), (-1, .2)):  # the engine takes fewer readings, or has another clock
             self.assertAlmostEqual(collector.wait(self.now + age), wait, 6, age)
-        slow = engine.Collector(cfg(live_interval_s=1), KEY)
+        slow = engine.Collector(cfg(live_interval_s=1), KEY, 'flashnext')
         slow.cursor = self.now
         self.assertEqual(slow.wait(self.now + .01), 1)  # the user chose fewer polls
 
     def test_a_running_poll_offers_its_save_and_a_stopped_one_does_not(self):
-        collector, offered = engine.Collector(cfg(server_id='rad'), KEY), []
+        collector, offered = engine.Collector(cfg(server_id='rad'), KEY, 'flashnext'), []
         with patch.object(collector, 'poll', side_effect=lambda: offered.append(dict(state.held))):
             engine.poll_forever(collector, FakeStop(1))
         self.assertEqual(offered, [{('rad', 'flashnext'): collector.held}])
         self.assertEqual(state.held, {})
 
     def test_a_clock_set_back_does_not_stop_the_writes(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         for i in range(3):
             self.reading(collector, i)
         self.reading(collector, 3, at=-3600)
         self.assertEqual(self.seconds(), [0, 1, 2])
 
     def test_held_seconds_are_written_while_the_engine_adds_no_readings(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         for i in range(3):
             self.reading(collector, i)
         self.assertEqual(self.seconds(), [])
@@ -257,7 +258,7 @@ class CollectorTests(DbTest):
         self.assertEqual(self.seconds(), [0, 1])
 
     def test_held_seconds_are_written_when_the_engine_goes_down(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         for i in range(3):
             self.reading(collector, i)
         collector.failed(self.now + 2 + engine.STALE_S - .1)
@@ -268,7 +269,7 @@ class CollectorTests(DbTest):
         self.assertEqual(self.seconds(), [0, 1])
 
     def test_a_failed_write_keeps_the_held_seconds_and_opens_a_new_connection(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         for i in range(3):
             self.reading(collector, i)
         with patch.object(engine.tiers, 'write', side_effect=sqlite3.OperationalError('disk I/O error')), \
@@ -278,7 +279,7 @@ class CollectorTests(DbTest):
         self.assertEqual(self.seconds(), [0, 1, 2])
 
     def test_a_stopped_poll_writes_what_it_holds_and_closes_its_connections(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         for i in range(3):
             self.reading(collector, i)
         with patch.object(collector.db, 'close', wraps=collector.db.close) as closed, \
@@ -288,7 +289,7 @@ class CollectorTests(DbTest):
         self.assertTrue(closed.called and http_closed.called)
 
     def test_run_data_is_stored_every_few_seconds_and_dashboards_hear_at_most_once_a_second(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         notified = state.stream.revision
         for i, at in enumerate((0, .5, 1.2, engine.STORE_S + .1)):
             reply = {'t': [self.now + i], 'c': {'running': [1]}, 'live': {'started_at': 'e', 'requests': []}}
@@ -298,7 +299,7 @@ class CollectorTests(DbTest):
 
     def test_wait_is_recorded_once_the_first_token_gives_it(self):
         # Wait = ttft - prefill_s, both from the engine clock; the engine sends them only after the first token.
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         t = self.now
         snapshots = [{'id': 'r1', 'age_s': .5}, {'id': 'r1', 'age_s': 1.0, 'ttft_s': .75, 'prefill_s': .25},
                      {'id': 'r1', 'age_s': 1.2, 'ttft_s': .75, 'prefill_s': .25}]
@@ -309,7 +310,7 @@ class CollectorTests(DbTest):
 
     def test_a_failed_write_fetches_the_same_response_again(self):
         now = self.now
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         self.poll(collector, self.payload(now), now)
         nxt = {'t': [now - 1.5, now - .5], 'c': {'running': [5, 6]},
                'live': {'started_at': 'fixture', 'requests': [{'id': 'r2', 'age_s': .3}]},
@@ -327,7 +328,7 @@ class CollectorTests(DbTest):
 
     def test_an_engine_restart_fetches_the_new_engine_history_from_the_start(self):
         now = self.now
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         self.poll(collector, self.payload(now), now)
         # The restarted engine's clock is behind the cursor, so `since` filtered out all of its readings.
         self.poll(collector, {'t': [], 'live': {'started_at': 'restarted', 'requests': []}}, now + .1)
@@ -342,7 +343,7 @@ class CollectorTests(DbTest):
 
     def test_a_response_without_live_state_keeps_the_last_engine_epoch(self):
         now = self.now
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         self.poll(collector, self.payload(now), now)
         self.poll(collector, {'t': [now - 1], 'live': None,
                               'requests': [{'id': 'late', 'at': now - 1, 'tps': 1}]}, now + .1)
@@ -350,7 +351,7 @@ class CollectorTests(DbTest):
 
     def test_a_down_engine_clears_the_running_requests_once_they_are_stale(self):
         now = self.now
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         self.poll(collector, self.payload(now), now)
         before = state.view('').live.revision
         collector.failed(now + engine.STALE_S - .1)  # a short blip keeps the rows
@@ -364,14 +365,13 @@ class CollectorTests(DbTest):
 
     def test_a_second_model_has_its_own_tables_epochs_and_live_rows(self):
         now = self.now
-        first = engine.Collector(cfg(), KEY)
+        first = engine.Collector(cfg(), KEY, 'flashnext')
         other = engine.Collector(cfg(), KEY, 'other')
         self.poll(first, self.payload(now), now)
-        latest = state.view('').latest
         self.poll(other, self.payload(now), now + .01)
         self.assertIn('model=other', self.calls[-1][0].full_url)
         self.assertEqual((first.m, other.m), ('', '_m2'))
-        self.assertIs(state.view('').latest, latest)  # the tiles stay on the configured model
+        self.assertEqual(state.view('').latest['running'], 4)  # the tiles add up every model
         self.assertEqual(self.sql('SELECT count(*) FROM engine_1s_m2'), self.sql('SELECT count(*) FROM engine_1s'))
         self.assertEqual(self.sql("SELECT epoch FROM requests WHERE id='done' ORDER BY epoch"),
                          [('fixture',), ('fixture@other',)])
@@ -379,7 +379,7 @@ class CollectorTests(DbTest):
                          [('fixture',), ('fixture@other',)])
         self.assertEqual(self.sql('SELECT epoch FROM engine_meta ORDER BY epoch'), [('fixture',), ('fixture@other',)])
         self.assertEqual(self.sql('SELECT epoch FROM config ORDER BY epoch'), [('fixture',), ('fixture@other',)])
-        self.assertEqual(self.sql("SELECT count(*) FROM settings_log WHERE source='engine'"), [(2,)])  # first only
+        self.assertEqual(self.sql("SELECT count(*) FROM settings_log WHERE source='engine'"), [(2,)])  # one engine: logged once
         self.assertEqual(set(state.view('').live.value['models']), {'flashnext', 'other'})
         self.assertEqual(self.live('other')['requests'], [{'id': 'active', 'age_s': 8}, {'id': 'noage'}])
 
@@ -401,15 +401,16 @@ class CollectorTests(DbTest):
         state.publish_live(state.view(''), 'a', {'t': 1, 'requests': []}, .25)
         self.assertEqual(state.view('').live.value['limits'], {'a': 180000})
 
-    def test_a_new_radiance_model_keeps_its_own_epochs_in_its_own_tables(self):
+    def test_a_new_radiance_model_feeds_the_tiles_although_an_old_one_owns_the_plain_tables(self):
         with db.connect() as c:
-            engine.tiers.model_suffix(c, 'flashnext')  # registered by an earlier model
-        collector = engine.Collector(cfg(model='other'), KEY)
+            engine.tiers.model_suffix(c, 'flashnext')  # registered by an earlier model, now gone
+        collector = engine.Collector(cfg(), KEY, 'other')
         self.poll(collector, self.payload(self.now), self.now)
-        self.assertEqual((collector.m, collector.first, collector.tiles), ('_m2', False, True))
+        self.assertEqual((collector.m, collector.first), ('_m2', False))
         self.assertEqual(self.sql("SELECT epoch FROM requests WHERE id='done'"), [('fixture@other',)])
-        self.assertEqual(state.view('').latest['requests'][0]['id'], 'active')  # the tiles follow the configured model
-        # Version and start time come from the configured model's poll, so they go on when the old model unloads.
+        self.assertEqual(state.view('').latest['requests'][0]['id'], 'active')
+        self.assertEqual(state.view('').latest['running'], 2)
+        self.assertTrue(state.view('').status['ok'])
         self.assertEqual(self.sql("SELECT count(*) FROM settings_log WHERE source='engine'"), [(2,)])
 
     def test_poll_forever_reports_each_new_failure_once_and_slows_down(self):
@@ -417,7 +418,7 @@ class CollectorTests(DbTest):
 
         def urlopen(*args, **kwargs):
             raise errors.pop(0)
-        collector = engine.Collector(cfg(live_interval_s=0.25), KEY)
+        collector = engine.Collector(cfg(live_interval_s=0.25), KEY, 'flashnext')
         state.publish_live(state.view(''), 'flashnext', {'t': 1, 'requests': []}, .25)
         notified, stop = state.stream.revision, FakeStop(3)
         with patch.object(keepalive.Client, 'open', urlopen), \
@@ -446,15 +447,23 @@ class CollectorTests(DbTest):
             engine.poll_forever(other, stop)
         self.assertEqual(len(logs.output), 2)  # the same error again after a recovery is news
         self.assertEqual(stop.waits, [0.2, 0.2, 0.2])
-        self.assertNotIn('ok', state.view('').status)  # another model's errors stay out of the main status
         self.assertEqual(state.view('').status['model_errors'], {})
         stop = FakeStop(8)
         with patch.object(keepalive.Client, 'open', side_effect=OSError('down')):
-            engine.poll_forever(engine.Collector(cfg(), KEY), stop)
+            engine.poll_forever(engine.Collector(cfg(), KEY, 'flashnext'), stop)
         self.assertEqual(stop.waits[-1], engine.BACKOFF_MAX_S)
 
-    def test_collect_forever_starts_a_thread_per_resident_model_and_stops_unloaded_ones(self):
-        self.resident.side_effect = [{'other'}, OSError('models down'), set()]
+    def test_one_failing_model_does_not_mark_the_server_down_while_another_answers(self):
+        view = state.view('')
+        view.status.update(ok=True, last=engine.time.time(), error=None)
+        with patch.object(keepalive.Client, 'open', side_effect=OSError('down')), \
+                patch.object(engine, 'model_error') as recorded, self.assertLogs(engine.log, 'WARNING'):
+            engine.poll_forever(engine.Collector(cfg(), KEY, 'flashnext'), FakeStop(1))
+        self.assertTrue(view.status['ok'])
+        self.assertEqual(recorded.call_args_list[0].args[1:], ('flashnext', 'down'))
+
+    def test_collect_forever_starts_a_thread_per_served_model_and_stops_unloaded_ones(self):
+        self.resident.side_effect = [{'a', 'b'}, OSError('models down'), {'a'}]
         threads = []
 
         class Thread:
@@ -467,82 +476,61 @@ class CollectorTests(DbTest):
                 patch.object(engine.time, 'sleep', side_effect=[None, None, Stop]), self.assertRaises(Stop), \
                 self.assertLogs(engine.log, 'WARNING') as logs:
             engine.collect_forever(cfg())
-        self.assertEqual([(name, c.m) for name, c, _ in threads], [('engine flashnext', ''), ('engine other', '_m2')])
+        self.assertEqual([(name, c.m) for name, c, _ in threads], [('engine a', ''), ('engine b', '_m2')])
         self.assertEqual([stop.is_set() for _, _, stop in threads], [False, True])
         self.assertEqual(state.view('').status['model_errors'], {})
         self.assertIn('models down', logs.output[0])
 
-    def run_collect_forever(self, config, passes=1):
-        """The thread names and collectors that collect_forever starts in `passes` passes."""
+    def run_collect_forever(self, passes=1):
+        """The thread names that collect_forever starts in `passes` passes."""
         started = []
 
         class Thread:
             def __init__(self, target, args, daemon, name):
-                started.append((name, args[0]))
+                started.append(name)
 
             def start(self):
                 pass
+
+            def is_alive(self):
+                return False
         with patch.object(engine.threading, 'Thread', Thread), \
                 patch.object(engine.time, 'sleep', side_effect=[None] * (passes - 1) + [Stop]), self.assertRaises(Stop):
-            engine.collect_forever(config)
+            engine.collect_forever(cfg())
         return started
 
-    def test_without_a_named_model_the_first_resident_one_gets_the_plain_tables_and_the_tiles(self):
-        self.resident.return_value = {'b', 'a'}
-        started = self.run_collect_forever(cfg(model=''))
-        self.assertEqual([(name, c.m, c.tiles) for name, c in started],
-                         [('engine a', '', True), ('engine b', '_m2', False)])
-
-    def test_without_a_named_model_the_model_that_owns_the_plain_tables_stays_primary(self):
+    def test_a_model_that_is_gone_is_not_polled_although_it_owns_the_plain_tables(self):
         with db.connect() as c:
             tiers.model_suffix(c, 'old')
-        self.resident.return_value = {'a'}  # 'old' is not loaded right now
-        started = self.run_collect_forever(cfg(model=''))
-        self.assertEqual([(name, c.m, c.tiles) for name, c in started],
-                         [('engine old', '', True), ('engine a', '_m2', False)])
+        self.resident.return_value = {'a'}
+        self.assertEqual(self.run_collect_forever(), ['engine a'])
 
-    def test_without_a_named_model_nothing_starts_until_the_engine_lists_one(self):
-        self.resident.side_effect = [set(), {'a'}]
-        started = self.run_collect_forever(cfg(model=''), passes=2)
-        self.assertEqual([name for name, _ in started], ['engine a'])
+    def test_an_alias_is_not_polled_as_a_model_of_its_own(self):
+        self.resident.return_value = {'a', 'default'}
+        self.fleet.return_value = {'models': [{'id': 'a', 'aliases': ['default']}, 'junk']}
+        self.assertEqual(self.run_collect_forever(), ['engine a'])
+
+    def test_an_engine_with_nothing_loaded_still_shows_as_up(self):
+        self.resident.return_value = set()
+        self.fleet.return_value = {'version': '3.3.0', 'uptime_s': 9, 'models': []}
+        self.assertEqual(self.run_collect_forever(), [])
+        view = state.view('')
+        self.assertEqual((view.latest, view.status['ok']), ({'version': '3.3.0', 'uptime_s': 9}, True))
+
+    def test_an_unreachable_engine_with_nothing_loaded_shows_as_down(self):
+        self.resident.side_effect = OSError('refused')
+        with self.assertLogs(engine.log, 'WARNING'):
+            self.run_collect_forever()
+        view = state.view('')
+        self.assertEqual((view.latest, view.status['ok'], view.status['error']), ({}, False, 'refused'))
 
     def test_collect_forever_retries_a_collector_it_could_not_create(self):
-        self.resident.return_value = {'a-other'}
-        names = []
-
-        class Thread:
-            def __init__(self, target, args, daemon, name):
-                names.append(name)
-
-            def start(self):
-                pass
-        with patch.object(engine.threading, 'Thread', Thread), \
-                patch.object(engine.db, 'fingerprint_key', side_effect=[OSError('database is locked'), KEY, KEY]), \
-                patch.object(engine.time, 'sleep', side_effect=[None, Stop]), self.assertRaises(Stop), \
-                self.assertLogs(engine.log, 'WARNING') as logs:
-            engine.collect_forever(cfg())
-        # The other model waited, so the configured model still got the plain tables.
-        self.assertEqual(names, ['engine flashnext', 'engine a-other'])
-        self.assertEqual(self.sql('SELECT model, suffix FROM models ORDER BY suffix'), [('flashnext', ''), ('a-other', '_m2')])
-        self.assertIn('database is locked', logs.output[0])
-
-    def test_a_failed_other_model_does_not_hold_up_later_models(self):
         self.resident.return_value = {'b', 'c'}
-        names = []
-
-        class Thread:
-            def __init__(self, target, args, daemon, name):
-                names.append(name)
-
-            def start(self):
-                pass
-        with patch.object(engine.threading, 'Thread', Thread), \
-                patch.object(engine.db, 'fingerprint_key', side_effect=[KEY, OSError('database is locked'), KEY, KEY]), \
-                patch.object(engine.time, 'sleep', side_effect=[None, Stop]), self.assertRaises(Stop), \
-                self.assertLogs(engine.log, 'WARNING'):
-            engine.collect_forever(cfg())
-        self.assertEqual(names, ['engine flashnext', 'engine c', 'engine b'])
-        self.assertEqual(state.view('').status['model_errors'], {'b': 'database is locked'})  # cleared by b's first good poll
+        with patch.object(engine.db, 'fingerprint_key', side_effect=[OSError('database is locked'), KEY, KEY]), \
+                self.assertLogs(engine.log, 'WARNING') as logs:
+            names = self.run_collect_forever(passes=2)
+        self.assertEqual(names, ['engine c', 'engine b'])
+        self.assertIn('database is locked', logs.output[0])
 
     def test_a_returning_model_waits_for_its_old_thread_to_end(self):
         self.resident.side_effect = [{'other'}, set(), {'other'}, {'other'}]
@@ -561,7 +549,53 @@ class CollectorTests(DbTest):
                 patch.object(engine.time, 'sleep', side_effect=[None, None, None, Stop]), self.assertRaises(Stop):
             engine.collect_forever(cfg())
         # Loop 3 skips 'other' while its stopped thread still runs; loop 4 starts a new one.
-        self.assertEqual(started, ['engine flashnext', 'engine other', 'engine other'])
+        self.assertEqual(started, ['engine other', 'engine other'])
+
+    def test_a_stopped_poll_takes_its_model_off_the_tiles(self):
+        now = self.now
+        first, other = (engine.Collector(cfg(), KEY, m) for m in ('flashnext', 'other'))
+        self.poll(first, self.payload(now), now)
+        self.poll(other, self.payload(now), now + .01)
+        engine.poll_forever(other, FakeStop(0))
+        self.assertEqual(state.view('').latest['running'], 2)
+        self.assertEqual(set(state.view('').latest_by_model), {'flashnext'})
+        engine.poll_forever(first, FakeStop(0))
+        self.assertEqual(state.view('').latest, {})
+
+    def test_several_models_add_up_their_load_and_keep_the_engine_figures(self):
+        a = {'running': 1, 'decode_tps': 10, 'kv_tokens_used': 10, 'kv_tokens_total': 100, 'kv_util': .1,
+             'draft_accept': .2, 'kv_dropped': {'host': {'ttl': 1}}, 'uptime_s': 50, 'version': '3',
+             'requests': [{'id': '1'}]}
+        b = {'running': 2, 'decode_tps': 5, 'kv_tokens_used': 70, 'kv_tokens_total': 100, 'kv_util': .7,
+             'draft_accept': .4, 'kv_dropped': {'host': {'ttl': 2}}, 'uptime_s': 50, 'version': '3',
+             'experts': {'n_layers': 1}, 'requests': [{'id': '2'}]}
+        total = state.combined([a, b])
+        self.assertEqual((total['running'], total['decode_tps'], total['kv_tokens_used'], total['kv_util']), (3, 7.5, 80, .4))
+        self.assertAlmostEqual(total['draft_accept'], .3)
+        # A speed averages the models that are working: an idle one does not halve it.
+        self.assertEqual(state.combined([{'prefill_tps': 8}, {'prefill_tps': 0}])['prefill_tps'], 8)
+        self.assertEqual(state.combined([{'prefill_tps': 0}, {'prefill_tps': 0}])['prefill_tps'], 0)
+        self.assertEqual(total['kv_dropped'], {'host': {'ttl': 3}})
+        self.assertEqual((total['uptime_s'], total['version'], total['experts']), (50, '3', {'n_layers': 1}))
+        self.assertEqual(total['requests'], [{'id': '1'}, {'id': '2'}])
+        self.assertEqual(a['kv_dropped'], {'host': {'ttl': 1}})  # the inputs are left as they were
+        self.assertIs(state.combined([a]), a)
+        self.assertEqual(state.combined([]), {})
+        self.assertNotIn('kv_util', state.combined([{'running': 1}, {'running': 1}]))
+        # A figure no model reports stays empty, and one of mixed kinds is taken from the first.
+        self.assertEqual(state.combined([{'draft_accept': None, 'running': 'x'}, {'running': 2}]),
+                         {'draft_accept': None, 'running': 'x'})
+
+    def test_engine_status_reads_the_fleet_and_is_empty_when_it_cannot(self):
+        patch.stopall()
+        with patch.object(engine.urllib.request, 'urlopen', return_value=Reply(b'{"live": {"version": "3"}}')) as call:
+            self.assertEqual(engine.engine_status(cfg()), {'version': '3'})
+        self.assertIn('/history?since=', call.call_args.args[0].full_url)
+        for reply in (OSError('403'), ValueError('not JSON')):
+            with patch.object(engine.urllib.request, 'urlopen', side_effect=reply):
+                self.assertEqual(engine.engine_status(cfg()), {})
+        with patch.object(engine.urllib.request, 'urlopen', return_value=Reply(b'[1]')):
+            self.assertEqual(engine.engine_status(cfg()), {})
 
     def test_model_errors_are_replaced_not_changed(self):
         engine.model_error(state.view(''), 'a', 'down')
@@ -577,7 +611,7 @@ class CollectorTests(DbTest):
         self.assertEqual(engine.wait_s({'age_s': 1, 'ttft_s': .2, 'prefill_s': .2}), 0)
 
     def test_a_closed_model_clears_the_running_requests_once(self):
-        collector = engine.Collector(cfg(), KEY)
+        collector = engine.Collector(cfg(), KEY, 'flashnext')
         self.poll(collector, {'t': [self.now], 'live': {'started_at': 'e', 'requests': [{'id': 'r', 'age_s': 1}]}},
                   self.now)
         before = state.view('').live.revision

@@ -6,7 +6,7 @@ import { draw, layout, tooltipHtml } from './chart.js';
 import { DEFAULT_FILTERS, FILTER_TABS, activeCount, filtersHtml, mountFilters, readFilters } from './filters.js';
 import { TABS, esc, pageTitle } from './format.js';
 import { mountRange, rangeText, readRange } from './range.js';
-import { LiveRequests } from './live.js';
+import { LiveRequests, onlyModel } from './live.js';
 import { patchRows } from './livetable.js';
 import { morph } from './morph.js';
 import { statusText } from './ui.js';
@@ -32,7 +32,10 @@ let frame = 0;
 function drawRunning() {
   frame = 0;
   const container = $('running-rows');
-  if (container) patchRows({ container, empty: $('running-empty'), table: $('running-table') }, running.rows(clock()), running.slots);
+  if (container) {
+    const [rows, slots] = onlyModel(running.rows(clock()), running.slots, state.filters.model);
+    patchRows({ container, empty: $('running-empty'), table: $('running-table') }, rows, slots);
+  }
   if (running.active) frame = requestAnimationFrame(drawRunning);
 }
 const startRunning = () => { if (!frame) frame = requestAnimationFrame(drawRunning); };
@@ -124,8 +127,8 @@ function renderFilters() {
   if (drawnFilters !== filtersKey()) box.innerHTML = html;
   else update(box, html);
   drawnFilters = filtersKey();
-  $('fApply').onclick = () => { state.filters = readFilters(box); drawnFilters = filtersKey(); load(); };
-  $('fReset').onclick = () => { state.filters = { ...DEFAULT_FILTERS }; drawnFilters = ''; load(); };
+  $('fApply').onclick = () => { state.filters = readFilters(box, state.filters.model); drawnFilters = filtersKey(); load(); };
+  $('fReset').onclick = () => { state.filters = { ...DEFAULT_FILTERS, model: state.filters.model }; drawnFilters = ''; load(); };
   mountFilters(box, state.data);
 }
 
@@ -210,6 +213,7 @@ function show(data) {
   data.engine = current()?.type;
   state.data = data;
   renderNav();
+  renderModels();
   renderStatus();
   renderFilters();
   renderMain();
@@ -259,7 +263,7 @@ function switchView() {
 }
 
 async function loadLive() {
-  const now = await getJSON(`/api/now?tab=${encodeURIComponent(state.tab)}&server=${encodeURIComponent(state.server)}`);
+  const now = await getJSON(`/api/now?tab=${encodeURIComponent(state.tab)}&server=${encodeURIComponent(state.server)}&model=${encodeURIComponent(state.filters.model)}`);
   Object.assign(state.data, { status: now.status, latest: now.latest });
   if (state.data.estimate) state.data.estimate.latest = now.estimate_latest;
   renderStatus();
@@ -284,6 +288,20 @@ async function onStreamEvent() {
   }
 }
 
+function renderModels() {
+  const shown = FILTER_TABS.includes(state.tab) ? state.data?.models?.available : [];
+  update($('models'), serverView.modelSelectorHtml(shown, state.filters.model));
+  const select = $('modelSelect');
+  if (!select) return;
+  select.value = state.filters.model; // a redraw keeps the element, so set what it shows
+  select.onchange = () => {
+    state.filters = { ...state.filters, model: select.value, epoch: '' }; // an engine start belongs to the model shown
+    state.ui.requests.page = 0;
+    renderNav();
+    switchView();
+  };
+}
+
 function renderServers() {
   update($('servers'), serverView.selectorHtml(state.servers, state.server));
   const select = $('serverSelect');
@@ -291,6 +309,7 @@ function renderServers() {
     state.server = select.value;
     state.ui.tokenOffset = 0;
     state.data = null;
+    update($('models'), '');
     state.filters = { ...DEFAULT_FILTERS }; // versions, starts and settings belong to one server
     state.compare = '';
     Object.assign(state.ui.changes, { page: 0, draft: null, note: '' }); // a draft belongs to one server

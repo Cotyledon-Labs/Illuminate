@@ -78,7 +78,7 @@ button.ghost { background: var(--panel); }
 .tabs button { flex: none; }
 @media (max-width: 1599px) {
   .tabs button { padding-left: 9px; padding-right: 9px; }
-  #servers .server-pick select { max-width: 180px; }
+  #servers .server-pick select, #models .server-pick select { max-width: 180px; }
 }
 /* Not enough room for one line: the tabs get their own line. */
 @media (max-width: 1239px) {

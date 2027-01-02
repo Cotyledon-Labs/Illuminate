@@ -106,7 +106,7 @@ class BuildTests(Tmp):
     def test_radiance_gets_the_entry_values_in_its_config(self):
         entry = ServerEntry('r', 'radiance', 'http://r:9', 'k2', True, {'model': 'm2'})
         built = servers.build(entry, cfg_in(self.dir))
-        self.assertEqual((built.cfg.engine_url, built.cfg.api_key, built.cfg.model), ('http://r:9', 'k2', 'm2'))
+        self.assertEqual((built.cfg.engine_url, built.cfg.api_key), ('http://r:9', 'k2'))  # an old `model` option is ignored
 
     def test_radiance_takes_its_polling_and_config_file_from_the_options(self):
         entry = ServerEntry('r', 'radiance', 'http://r:9', options={'interval_s': 0.5, 'config_file': '/etc/e.yaml'})
@@ -115,10 +115,10 @@ class BuildTests(Tmp):
         plain = servers.build(ServerEntry('r', 'radiance', 'http://r:9'), cfg_in(self.dir))
         self.assertEqual((plain.cfg.live_interval_s, plain.cfg.engine_config_path), (0.2, None))
 
-    def test_radiance_without_a_key_or_model_gets_no_key_and_finds_the_model_itself(self):
+    def test_radiance_without_a_key_gets_no_key(self):
         entry = ServerEntry('r', 'radiance', 'http://r:9')
         built = servers.build(entry, cfg_in(self.dir))
-        self.assertEqual((built.cfg.api_key, built.cfg.model), ('', ''))
+        self.assertEqual(built.cfg.api_key, '')
 
     def test_public_url_drops_the_password(self):
         self.assertEqual(servers.public_url('http://u:p@h:1/x'), 'http://h:1/x')

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { selectorHtml, tabsFor } from '../../illuminate/web/js/server.js';
+import { modelSelectorHtml, selectorHtml, tabsFor } from '../../illuminate/web/js/server.js';
 
 const ALL = ['Overview', 'Tokens', 'Requests', 'Performance', 'Memory', 'Hardware', 'Analysis', 'Settings'];
 
@@ -28,4 +28,13 @@ test('every server shows the tabs that its capabilities can fill', () => {
 test('Hardware shows only for a server on this host', () => {
   assert.ok(tabsFor(ALL, { type: 'ollama', local: true, capabilities: ['models'] }).includes('Hardware'));
   assert.ok(!tabsFor(ALL, { type: 'ollama', local: false, capabilities: ['models'] }).includes('Hardware'));
+});
+
+test('the model menu offers the average and each model, once there are several', () => {
+  assert.equal(modelSelectorHtml(undefined, ''), '');
+  assert.equal(modelSelectorHtml(['a'], ''), '');
+  const html = modelSelectorHtml(['a', 'b<'], 'b<');
+  assert.match(html, /<select id="modelSelect"><option value="">All models \(average\)<\/option>/);
+  assert.match(html, /<option value="b&lt;" selected>b&lt;<\/option>/);
+  assert.match(modelSelectorHtml(['a', 'b'], ''), /<option value="" selected>/);
 });
