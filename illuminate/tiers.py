@@ -476,9 +476,16 @@ def hist_counts(c, keys, start: float, end: float, m: str = '') -> dict:
 
     Whole days come from day histograms, whole hours from hour histograms and the rest from
     the 1 s rows. Once 1 s rows are gone (after 30 days), the partial hours at the edges count whole.
+    Merged models are counted one by one: each has its own oldest row and histograms.
     """
+    if m == MERGED:
+        total = {k: Counter() for k in keys}
+        for suffix in model_suffixes(c).values():
+            for k, counts in hist_counts(c, keys, start, end, suffix).items():
+                total[k].update(counts)
+        return total
     # 1 s rows cover the range unless pruning removed them: coarser rows exist from before the first one.
-    first = first_second(c, m)
+    first = c.execute(f'SELECT min(ts) FROM engine_1s{m}').fetchone()[0]
     pruned = c.execute(f'SELECT 1 FROM engine_5s{m} WHERE ts<? LIMIT 1',
                        (math.inf if first is None else math.floor(first / 5) * 5,)).fetchone()
     if first is not None and (not pruned or start >= first):
@@ -549,11 +556,6 @@ def last_complete(c, m: str = '') -> float | None:
 
 def _first(c, table: str, m: str) -> float | None:
     return c.execute(f'SELECT min(ts) FROM {table}{FIRSTS if m == MERGED else m}').fetchone()[0]
-
-
-def first_second(c, m: str = '') -> float | None:
-    """The time of the oldest 1 s row."""
-    return _first(c, 'engine_1s', m)
 
 
 def first_ts(c, m: str = '') -> float | None:

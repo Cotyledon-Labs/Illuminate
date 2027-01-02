@@ -165,17 +165,15 @@ def parse_finished(history: dict, epoch: str, previous: dict) -> list:
     return finished
 
 
-def store_run(c, live: dict, safe: dict, now: float, fingerprint: bytes,
-              epoch: str, m: str):
-    """The slow part of a poll, once per STORE_S: run metadata, configuration and retention.
+def store_run(c, live: dict, safe: dict, now: float, fingerprint: bytes, epoch: str):
+    """The slow part of a poll, once per STORE_S: run metadata and configuration.
 
-    `epoch` and `m` are the model's engine start key and table suffix (Collector.epoch_key, tiers.model_suffix).
+    `epoch` is the model's engine start key (Collector.epoch_key).
     Returns where the configuration came from, or None when the response had none.
     """
     counters = [live.get(k) if is_number(live.get(k)) else None for k in STEP_COUNTERS]
     version = live.get('version') if isinstance(live.get('version'), (str, int, float)) else None
     config, source = config_snapshot(live)
-    tiers.prune(c, now, m)
     c.execute('INSERT OR IGNORE INTO engine_meta VALUES (?,?,?,?,?,?,?)', (now, epoch, version, *counters))
     if config is not None and epoch.split('@')[0] not in db.NO_EPOCH:
         inserted = c.execute('INSERT OR IGNORE INTO config VALUES (?,?,?,?)',
@@ -330,7 +328,7 @@ class Collector:
                 db.insert_requests(c, finished)
                 record_starts(c, epoch, new, cursor)
                 record_waits(c, epoch, new_waits, cursor)
-                if store and (source := store_run(c, live, safe, now, self.fingerprint, epoch, self.m)):
+                if store and (source := store_run(c, live, safe, now, self.fingerprint, epoch)):
                     self.view.status['config_source'] = source
                 if store:  # version and start are the engine's: every model reports the same, and only changes are logged
                     record_engine_settings(c, now, live)
@@ -390,10 +388,18 @@ def model_error(view: state.View, model: str, error: str | None) -> None:
         view.status['model_errors'] = errors
 
 
+def prune_models(now: float) -> None:
+    """Apply retention to every stored model, loaded or not."""
+    with db.connect() as c:
+        for suffix in tiers.model_suffixes(c).values():
+            tiers.prune(c, now, suffix)
+
+
 def collect_forever(cfg: Config):
     """Poll every model the engine serves, each with its own Collector and thread.
 
     Checks the served models every MODELS_S. A model that is no longer resident stops being polled.
+    Each check also prunes the old samples of every stored model.
     """
     view = state.view(cfg.server_id)
     running: dict = {}  # model -> (stop event, thread) of its poll
@@ -407,6 +413,10 @@ def collect_forever(cfg: Config):
             resident, status, failed = set(running), {}, str(e)
             report(errors, '/v1/models', e)
         model_error(view, '/v1/models', failed)
+        try:
+            prune_models(time.time())
+        except sqlite3.Error as e:  # the next check tries again
+            report(errors, 'retention', e)
         if not resident and not running:
             # No model to poll: the server is up or down as the model list says.
             view.latest = {k: status[k] for k in state.LIVE if k in status}

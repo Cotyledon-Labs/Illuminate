@@ -353,5 +353,19 @@ class MergedModelTests(DbTest):
             merged = tiers.merge_models(c, suffixes)
             steps = []
             c.set_progress_handler(lambda: steps.append(1), 100)
-            self.assertEqual((tiers.first_ts(c, merged), tiers.first_second(c, merged)), (3600, 5000))  # the hour row starts earlier
+            self.assertEqual(tiers.first_ts(c, merged), 3600)  # the hour row starts before the first second
             self.assertLess(len(steps), 20)  # a scan of the 10000 rows takes hundreds
+
+    def test_merged_percentiles_keep_a_model_whose_seconds_were_pruned(self):
+        now = 200 * tiers.DAY
+        with db.connect() as c:
+            pruned, kept = (tiers.model_suffix(c, name) for name in ('pruned', 'kept'))
+            tiers.write(c, [(now - 40 * tiers.DAY + i, {'decode': 10}) for i in range(60)], now, m=pruned)
+            tiers.write(c, [(now - 45 * tiers.DAY + i, {'decode': 20}) for i in range(60)], now, m=kept)
+            tiers.prune(c, now, pruned)  # only this one: its 1 s rows are gone, the other's are not
+        with db.connect() as c:
+            merged = tiers.merge_models(c, [pruned, kept])
+            # A short range reads the 1 s rows, and a long one the hour histograms. Both keep the two models.
+            short = tiers.hist_counts(c, ['decode'], now - 40 * tiers.DAY - 3600, now - 40 * tiers.DAY + 3600, merged)
+            long = tiers.hist_counts(c, ['decode'], now - 50 * tiers.DAY, now, merged)
+        self.assertEqual((sum(short['decode'].values()), sum(long['decode'].values())), (60, 120))

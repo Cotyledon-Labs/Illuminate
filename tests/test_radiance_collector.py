@@ -510,6 +510,26 @@ class CollectorTests(DbTest):
         self.fleet.return_value = {'models': [{'id': 'a', 'aliases': ['default']}, 'junk']}
         self.assertEqual(self.run_collect_forever(), ['engine a'])
 
+    def test_old_samples_are_pruned_for_models_that_are_no_longer_loaded(self):
+        now = engine.time.time()
+        for resident in ({'a'}, set()):
+            with db.connect() as c:
+                m = tiers.model_suffix(c, 'gone')
+                tiers.write(c, [(int(now) - 40 * tiers.DAY, {'decode': 1})], now, m=m)
+            self.resident.return_value = resident
+            self.run_collect_forever()
+            self.assertEqual(self.sql(f'SELECT count(*) FROM engine_1s{m}'), [(0,)], resident)
+            self.assertEqual(self.sql(f'SELECT count(*) FROM engine_5s{m}'), [(1,)], resident)
+
+    def test_a_prune_that_fails_does_not_stop_the_polls(self):
+        self.resident.return_value = {'a'}
+        with patch.object(engine.tiers, 'prune', side_effect=sqlite3.OperationalError('database is locked')), \
+                self.assertLogs(engine.log, 'WARNING') as logs:
+            with db.connect() as c:
+                tiers.model_suffix(c, 'gone')
+            self.assertEqual(self.run_collect_forever(), ['engine a'])
+        self.assertIn('database is locked', logs.output[0])
+
     def test_an_engine_with_nothing_loaded_still_shows_as_up(self):
         self.resident.return_value = set()
         self.fleet.return_value = {'version': '3.3.0', 'uptime_s': 9, 'models': []}
@@ -624,13 +644,10 @@ class CollectorTests(DbTest):
 
     def test_store_run_without_epoch_or_config(self):
         now = self.now
-        self.sample(now - 40 * 86400, decode=1)
         with db.connect() as c:
-            engine.store_run(c, {'config': {'threads': 4}}, {}, now, KEY, 'unknown', '')
-            engine.store_run(c, {}, {}, now + 5, KEY, 'unknown', '')
+            engine.store_run(c, {'config': {'threads': 4}}, {}, now, KEY, 'unknown')
+            engine.store_run(c, {}, {}, now + 5, KEY, 'unknown')
         self.assertEqual(self.sql('SELECT count(*) FROM config'), [(0,)])
-        self.assertEqual(self.sql('SELECT count(*) FROM engine_1s'), [(0,)])
-        self.assertEqual(self.sql('SELECT count(*) FROM engine_5s'), [(1,)])
 
 
 class DbTests(DbTest):
