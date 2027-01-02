@@ -8,7 +8,7 @@ import time
 from .. import db, readings, settings_log, state, tiers
 from ..stats import summarize
 from .params import BadRequest, number
-from .scope import Model, load_epochs
+from .scope import Model, epoch_model, load_epochs
 
 PAGED_TABLES = {'requests': ('requests', 'at')}
 # Every /api route. server.py answers the ones that are not stored data.
@@ -72,7 +72,15 @@ def answer(route: str, q: dict):
                                       (start, end, limit + 1, offset))
             return _page(rows, start, end, offset, limit, lambda r: r)
         if route in ('live', 'experts', 'kv'):
-            ts, live = state.view(db.current_server()).latest_by_model.get(_model(c, q).name, (None, {}))
+            view = state.view(db.current_server())
+            with view.lock:  # each model's poll thread changes it
+                latest = dict(view.latest_by_model)
+            if q.get('model'):
+                ts, live = latest.get(_model(c, q).name, (None, {}))
+            else:
+                polled = [latest[name] for name in sorted(latest)]
+                ts = max((t for t, _ in polled), default=None)
+                live = state.combined([state_of for _, state_of in polled])
             if route == 'experts':
                 live = live.get('experts', {})
             elif route == 'kv':
@@ -80,7 +88,7 @@ def answer(route: str, q: dict):
                     ('kv_', 'ckpt_', 'hit_cut', 'snapshot', 'checkpoint', 'prefix_', 'linear_'))}
             return {'ts': ts, 'data': live}
         if route == 'schema':
-            return {'history_fields': tiers.fields(c),
+            return {'history_fields': tiers.fields(c, _model(c, q).m),
                     'history_rows': '/api/raw returns 1-second rows. Per field f: f (mean), f__max (peak), f__n '
                                     '(readings with f, when not all), f__on and f__non (mean and count of working '
                                     'readings, throughput fields only). Per row: n readings, n_active, n_idle.',
@@ -120,6 +128,11 @@ def export_csv(q) -> bytes:
 
 
 def _model(c, q) -> Model:
-    """The model a raw route reads: the `model` parameter, else the model of the plain tables."""
-    first = next((k for k, s in tiers.model_suffixes(c).items() if s == ''), '')
-    return Model(c, q.get('model') or first, 0, 0)
+    """The model a raw route reads: the `model` parameter, else the model that finished the newest request."""
+    wanted = q.get('model')
+    if not wanted:
+        suffixes = tiers.model_suffixes(c)
+        newest = c.execute('SELECT epoch FROM requests ORDER BY at DESC LIMIT 1').fetchone()
+        name = epoch_model(newest[0], tiers.plain_model(c)) if newest else None
+        wanted = name if name in suffixes else ''
+    return Model(c, wanted)

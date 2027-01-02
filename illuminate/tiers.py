@@ -162,6 +162,30 @@ def plain_model(c):
     return row[0] if row else None
 
 
+MERGED = '_all'  # the suffix of the views that hold every model's rows (merge_models)
+FIRSTS = '_firsts'  # with an engine table's name: the first time in each merged model's table
+
+
+def merge_models(c, suffixes: list) -> str:
+    """Make temporary views over the models' tables, so that a query reads them as one model. Returns their suffix.
+
+    A bucket then averages the readings of every model. A model's table lacks the fields that it never reported."""
+    for name, _ in db.MODEL_TABLES:
+        tables = [(name + s, [r[1] for r in c.execute(f'PRAGMA table_info({name + s})')]) for s in suffixes]
+        every = list(dict.fromkeys(col for _, cols in tables for col in cols))
+        parts = ' UNION ALL '.join(
+            'SELECT ' + ', '.join(f'"{col}"' if col in cols else f'NULL AS "{col}"' for col in every) + f' FROM {table}'
+            for table, cols in tables)
+        c.execute(f'DROP VIEW IF EXISTS temp.{name}{MERGED}')
+        c.execute(f'CREATE TEMP VIEW {name}{MERGED} AS {parts}')
+        if name.startswith('engine_'):
+            # min(ts) over the view above reads every row. Each table's own first row comes from its index.
+            firsts = ' UNION ALL '.join(f'SELECT min(ts) AS ts FROM {name}{s}' for s in suffixes)
+            c.execute(f'DROP VIEW IF EXISTS temp.{name}{FIRSTS}')
+            c.execute(f'CREATE TEMP VIEW {name}{FIRSTS} AS {firsts}')
+    return MERGED
+
+
 def model_suffixes(c) -> dict:
     """{model: suffix} of every model with stored samples."""
     return dict(c.execute('SELECT model, suffix FROM models'))
@@ -452,7 +476,14 @@ def hist_counts(c, keys, start: float, end: float, m: str = '') -> dict:
 
     Whole days come from day histograms, whole hours from hour histograms and the rest from
     the 1 s rows. Once 1 s rows are gone (after 30 days), the partial hours at the edges count whole.
+    Merged models are counted one by one: each has its own oldest row and histograms.
     """
+    if m == MERGED:
+        total = {k: Counter() for k in keys}
+        for suffix in model_suffixes(c).values():
+            for k, counts in hist_counts(c, keys, start, end, suffix).items():
+                total[k].update(counts)
+        return total
     # 1 s rows cover the range unless pruning removed them: coarser rows exist from before the first one.
     first = c.execute(f'SELECT min(ts) FROM engine_1s{m}').fetchone()[0]
     pruned = c.execute(f'SELECT 1 FROM engine_5s{m} WHERE ts<? LIMIT 1',
@@ -523,8 +554,12 @@ def last_complete(c, m: str = '') -> float | None:
     return None if last is None else last + 1
 
 
+def _first(c, table: str, m: str) -> float | None:
+    return c.execute(f'SELECT min(ts) FROM {table}{FIRSTS if m == MERGED else m}').fetchone()[0]
+
+
 def first_ts(c, m: str = '') -> float | None:
-    values = [c.execute(f'SELECT min(ts) FROM {table}{m}').fetchone()[0] for _, table, _ in TIERS]
+    values = [_first(c, table, m) for _, table, _ in TIERS]
     values = [v for v in values if v is not None]
     return min(values) if values else None
 

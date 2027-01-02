@@ -18,9 +18,11 @@ CHANGE_ROWS = 200  # settings changes listed on the Analysis tab
 
 # --- entry points ------------------------------------------------------------------------
 
-def live_view(tab: str) -> dict:
+def live_view(tab: str, model: str = '') -> dict:
     view = state.view(db.current_server())
-    latest = view.latest if tab == 'Memory' else {k: v for k, v in view.latest.items() if k != 'experts'}
+    latest = view.latest_by_model.get(model, (None, {}))[1] if model and model != '*' else view.latest
+    if tab != 'Memory':
+        latest = {k: v for k, v in latest.items() if k != 'experts'}
     return {'version': VERSION, 'status': {**state.status, **view.status}, 'latest': latest}
 
 
@@ -125,7 +127,7 @@ def dashboard(params: dict, now: float | None = None) -> dict:
     saved = db.settings()
     labels = saved['historical_labels']
     trim = .05 if filters['mode'] == 'trimmed' else 0.0
-    result = live_view(tab)
+    result = live_view(tab, filters['model'])
     identities = gpus.cached() if tab in ('Overview', 'Hardware') else []
     with db.connect() as c:
         start, end = (history_start(c, now), now) if all_time else parse_window(params, now)
@@ -134,15 +136,15 @@ def dashboard(params: dict, now: float | None = None) -> dict:
         result.update(tab=tab, range={'start': start, 'end': end, 'bucket_s': buckets.width, 'resolution_s': resolution},
                       chart_limits=saved['chart_limits'], mode=filters['mode'])
         result['range'].update(all=all_time, custom='start' in params or 'end' in params)
-        model = Model(c, filters['model'], start, end)
-        token_model = model if filters['model'] else None
+        model = Model(c, filters['model'])
+        token_model = model if filters['model'] not in ('', '*') else None
         epochs, timeline, events = load_epochs(c, labels, token_model if tab == 'Tokens' else model)
-        lookup = EpochLookup(timeline, epochs, labels, filters)
+        lookup = EpochLookup(timeline, epochs, labels, filters, model.name is None)
         chosen = setting_spans(c, filters['settings'], start, end)
         if usage:
             lookup_tokens = lookup
             if tab == 'Overview' and not token_model and model.others and filters['version']:
-                lookup_tokens = EpochLookup([], load_epochs(c, labels)[0], labels, filters)
+                lookup_tokens = EpochLookup([], load_epochs(c, labels)[0], labels, filters, True)
             result['tokens'] = token_usage(c, start, end, lookup_tokens, token_model, chosen, tab == 'Tokens')
             result['tokens']['model'] = filters['model']
             if tab == 'Tokens':
@@ -177,9 +179,9 @@ def dashboard(params: dict, now: float | None = None) -> dict:
     return result
 
 
-def now_view(tab: str) -> dict:
+def now_view(tab: str, model: str = '') -> dict:
     """Cheap live snapshot for the refresh after each stream event, between full dashboard loads."""
-    result = live_view(tab)
+    result = live_view(tab, model)
     with db.connect() as c:
         result['estimate_latest'] = latest_estimate(c, time.time(), gpus.cached())
     return result

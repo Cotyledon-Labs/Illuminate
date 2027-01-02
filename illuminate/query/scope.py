@@ -5,7 +5,6 @@ import bisect
 import json
 import math
 import threading
-from collections import Counter
 
 from .. import db, settings_log, tiers
 from .params import BadRequest
@@ -57,6 +56,11 @@ def setting_spans(c, chosen: dict, start: float, end: float) -> list | None:
 
 # --- models ------------------------------------------------------------------------------
 
+def _with_data(c, suffixes: dict, first: str | None) -> list:
+    """The models that have readings or finished requests. Others are no choice."""
+    asked = {epoch_model(epoch, first) for epoch in epoch_starts(c)[1]}
+    return sorted(k for k, s in suffixes.items() if k in asked or tiers.first_ts(c, s) is not None)
+
 def epoch_model(epoch, first: str | None) -> str | None:
     """The model of an engine start: the part after '@', or the first model (engine.Collector.epoch_key)."""
     epoch = str(epoch)
@@ -64,27 +68,27 @@ def epoch_model(epoch, first: str | None) -> str | None:
 
 
 class Model:
-    """The model the dashboard shows: its name, its table suffix and the other models' suffixes."""
+    """What the dashboard shows: one model, or every model as one. Its name (None: every model), its table suffix
+    and the other models' suffixes."""
 
-    def __init__(self, c, wanted: str, start: float, end: float):
+    def __init__(self, c, wanted: str):
         suffixes = tiers.model_suffixes(c)
-        self.available = sorted(suffixes)
         self.first = next((k for k, s in suffixes.items() if s == ''), None)
-        if wanted and wanted not in suffixes:
+        if wanted and wanted != '*' and wanted not in suffixes:
             raise BadRequest('unknown model')
-        if wanted:
+        self.available = _with_data(c, suffixes, self.first)
+        if wanted and wanted != '*':
             self.name = wanted
         elif len(self.available) <= 1:
             self.name = self.available[0] if self.available else None
         else:
-            # The model with the most requests in the range: a sum over models would mix their speeds.
-            counts: Counter = Counter()
-            for epoch, n in c.execute('SELECT epoch, count(*) FROM requests WHERE at>=? AND at<=? GROUP BY epoch',
-                                      (start, end)):
-                counts[epoch_model(epoch, self.first)] += n
-            self.name = max(self.available, key=lambda k: (counts[k], k == self.first), default=None)
-        self.m = suffixes.get(self.name, '')
-        self.others = [s for k, s in suffixes.items() if k != self.name]
+            self.name = None
+        if self.name is None and len(self.available) > 1:
+            self.m = tiers.merge_models(c, [suffixes[k] for k in self.available])
+            self.others = []
+        else:
+            self.m = suffixes.get(self.name, '')
+            self.others = [s for k, s in suffixes.items() if k != self.name]
 
     def owns(self, epoch) -> bool:
         return self.name is None or epoch_model(epoch, self.first) == self.name
@@ -157,9 +161,10 @@ def load_epochs(c, labels: dict, model: Model | None = None):
     meta = sorted(((t, e, v) for (e, v), (t, _) in live_starts.items()), key=lambda x: x[0])
     seen = {str(e) for _, e, _ in meta}
     request_only = {str(e): t for e, t in request_starts.items() if str(e) not in seen}
+    merged = model is None or model.name is None
     first_sample = tiers.first_ts(c, model.m if model else '')
     # Plain 'unknown' is the plain tables' model's (epoch_model); another model's unknown start is not listed.
-    plain = model is None or model.m == ''
+    plain = model is None or model.m in ('', tiers.MERGED)
     if (plain and first_sample is not None and 'unknown' not in seen and 'unknown' not in request_only
             and (not meta or first_sample < meta[0][0])):
         request_only['unknown'] = first_sample
@@ -183,6 +188,8 @@ def load_epochs(c, labels: dict, model: Model | None = None):
         if str(epoch).split('@')[0] in db.NO_EPOCH or (epoch in request_only and epoch not in labels):
             continue
         timeline.append(info)
+        if merged and any(_start(e['epoch']) == _start(epoch) for e in events):
+            continue
         previous = events[-1] if events else None
         kind = ('upgrade' if previous and previous['version'] != info['version']
                 else 'restart' if previous else 'first observed')
@@ -209,8 +216,14 @@ def _attach_config_changes(c, events) -> None:
         previous = current
 
 
+def _start(epoch) -> str:
+    """The engine start of an epoch key, without its model."""
+    return str(epoch).split('@', 1)[0]
+
+
 class EpochLookup:
-    def __init__(self, timeline, epochs, labels, filters):
+    def __init__(self, timeline, epochs, labels, filters, merged: bool = False):
+        self.merged = merged  # every model is shown: a chosen engine start covers each model's key of it
         self.times = [e['ts'] for e in timeline]
         self.timeline = timeline
         self.unknown = {'epoch': 'unknown', 'version': labels.get('unknown', 'unknown')}
@@ -223,7 +236,8 @@ class EpochLookup:
 
     def selected(self, info: dict) -> bool:
         return ((not self.version or str(info['version']) == self.version)
-                and (not self.epoch or info['epoch'] == self.epoch))
+                and (not self.epoch or info['epoch'] == self.epoch
+                     or (self.merged and _start(info['epoch']) == _start(self.epoch))))
 
     def selected_epoch(self, epoch) -> bool:
         return self.selected({'epoch': epoch, 'version': self.versions.get(epoch, 'unknown')})

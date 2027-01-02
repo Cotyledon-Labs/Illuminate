@@ -549,7 +549,7 @@ class TierTests(Base):
 
 
 class ModelTests(Base):
-    """Several models: each has its own tables and epochs, and the dashboard shows one at a time."""
+    """Several models: each has its own tables and epochs, and the dashboard shows one, or their average."""
 
     def setUp(self):
         super().setUp()
@@ -567,18 +567,46 @@ class ModelTests(Base):
                           ('e2@other', '1', t + 90, json.dumps({'id': '1', 'at': t + 90, 'tps': 40})),
                           ('e2@other', '2', t + 95, json.dumps({'id': '2', 'at': t + 95, 'tps': 41})))
 
-    def test_the_default_model_has_the_most_requests_and_each_model_reads_its_own_data(self):
+    def test_without_a_choice_the_charts_average_every_model(self):
         result = dash(tab='Performance', hours=1, mode='all')
-        self.assertEqual(result['models']['available'], ['flashnext', 'other'])
-        self.assertEqual(result['models']['selected'], 'other')
-        self.assertAlmostEqual(result['charts']['decode']['stats']['mean'], 8)  # 20 of 100 seconds at 40
-        self.assertEqual([e['epoch'] for e in result['epochs'] if e['epoch'] != 'unknown'], ['e2@other'])
-        first = dash(tab='Performance', hours=1, model='flashnext')
+        self.assertEqual(result['models'], {'available': ['flashnext', 'other'], 'selected': None, 'shared_pct': 0})
+        # 100 readings of 100 from one model; 20 of 40 and 80 of 0 from the other.
+        self.assertAlmostEqual(result['charts']['decode']['stats']['mean'], (100 * 100 + 20 * 40) / 200)
+        self.assertEqual(result['charts']['decode']['stats']['n'], 200)
+        self.assertEqual([r['tps'] for r in dash(tab='Requests')['requests']], [41, 40, 100])
+        self.assertEqual([r['tps'] for r in dash(tab='Requests', model='*')['requests']], [41, 40, 100])
+
+    def test_each_model_reads_its_own_data(self):
+        first = dash(tab='Performance', hours=1, model='flashnext', mode='all')
         self.assertEqual(first['models']['selected'], 'flashnext')
         self.assertEqual(first['charts']['decode']['stats']['mean'], 100)
         self.assertEqual([e['epoch'] for e in first['epochs'] if e['epoch'] != 'unknown'], ['e1'])
         with self.assertRaises(query.BadRequest):
             dash(tab='Performance', model='nope')
+
+    def test_a_model_without_data_is_no_choice(self):
+        with db.connect() as c:
+            tiers.model_suffix(c, 'default')
+        self.assertEqual(dash(tab='Performance', hours=1)['models']['available'], ['flashnext', 'other'])
+
+    def test_one_engine_start_shows_once_and_filters_every_model(self):
+        self.insert('engine_meta', (NOW - 300, 'e3', '2.12', None, None, None, None),
+                    (NOW - 299, 'e3@other', '2.12', None, None, None, None))
+        self.add_requests(('e3', '7', NOW - 200, json.dumps({'id': '7', 'at': NOW - 200, 'tps': 1})),
+                          ('e3@other', '7', NOW - 100, json.dumps({'id': '7', 'at': NOW - 100, 'tps': 2})))
+        result = dash(tab='Requests', epoch='e3')
+        self.assertEqual([r['tps'] for r in result['requests']], [2, 1])
+        self.assertEqual([e['epoch'] for e in result['events'] if e['epoch'].startswith('e3')], ['e3'])
+
+    def test_the_tiles_follow_the_chosen_model(self):
+        view = state.view(db.current_server())
+        view.latest = {'running': 3, 'experts': {}}
+        view.latest_by_model.update({'other': (NOW, {'running': 2, 'experts': {}})})
+        self.addCleanup(state.reset_views)
+        self.assertEqual(query.now_view('Overview')['latest'], {'running': 3})
+        self.assertEqual(query.now_view('Overview', 'other')['latest'], {'running': 2})
+        self.assertEqual(query.now_view('Overview', 'flashnext')['latest'], {})  # not loaded
+        self.assertEqual(dash(tab='Overview', model='other')['latest'], {'running': 2})
 
     def test_requests_and_scheduler_belong_to_the_selected_model(self):
         self.assertEqual([r['tps'] for r in dash(tab='Requests', model='other')['requests']], [41, 40])

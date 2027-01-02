@@ -169,6 +169,12 @@ export class LiveRequests {
   }
 }
 
+// The rows and slot counts of `model`; every model's without a choice.
+export function onlyModel(rows, slots, model) {
+  if (!model) return [rows, slots];
+  return [rows.filter((r) => r.model === model), model in slots ? { [model]: slots[model] } : {}];
+}
+
 // The engine's state, or for an engine that sends none, prefill until the prompt is in.
 function phaseOf(s, prompt, computed) {
   if (['waiting', 'preempted', 'prefill', 'decode'].includes(s.state)) return s.state;

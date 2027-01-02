@@ -65,7 +65,7 @@ def api_get(route: str, q: dict):
     if route == 'dashboard':
         return query.dashboard(q)
     if route == 'now':
-        return query.now_view(q.get('tab') or 'Overview')
+        return query.now_view(q.get('tab') or 'Overview', q.get('model') or '')
     if route == 'servers':
         return {'servers': list(state.servers.values())}
     if route == 'settings':

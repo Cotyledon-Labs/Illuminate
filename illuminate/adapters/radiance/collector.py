@@ -64,6 +64,34 @@ def fetch_history(cfg: Config, model: str, since: float, timeout: float, client:
         return json.load(r)
 
 
+def engine_status(cfg: Config) -> dict:
+    """The engine's own live state: version, uptime and each model's aliases. Empty when it cannot be read."""
+    # A `since` in the far future asks for the live state without any readings.
+    req = urllib.request.Request(cfg.engine_url + '/history?since=9999999999',
+                                 headers={'Authorization': 'Bearer ' + cfg.api_key})
+    try:
+        with urllib.request.urlopen(req, timeout=LIVE_TIMEOUT_S) as r:
+            reply = json.load(r)
+    except (OSError, ValueError):
+        return {}
+    live = reply.get('live') if isinstance(reply, dict) else None
+    return live if isinstance(live, dict) else {}
+
+
+def served_models(cfg: Config) -> tuple[set, dict]:
+    """(models to poll, engine status). /v1/models also lists each alias as a model, and an alias has no history."""
+    resident = resident_models(cfg)  # raises OSError when the engine is unreachable
+    status = engine_status(cfg)
+    aliases = {alias for m in status.get('models') or [] if isinstance(m, dict) for alias in m.get('aliases') or []}
+    return resident - aliases, status
+
+
+def show_tiles(view: state.View) -> None:
+    """Rebuild the tiles from every polled model. Each model polls in its own thread."""
+    with view.lock:
+        view.latest = state.combined([live for _, (_, live) in sorted(view.latest_by_model.items())])
+
+
 def resident_models(cfg: Config) -> set:
     """IDs of the models that /v1/models lists as resident (open, engine Front::state_name).
 
@@ -137,17 +165,15 @@ def parse_finished(history: dict, epoch: str, previous: dict) -> list:
     return finished
 
 
-def store_run(c, live: dict, safe: dict, now: float, fingerprint: bytes,
-              epoch: str, m: str):
-    """The slow part of a poll, once per STORE_S: run metadata, configuration and retention.
+def store_run(c, live: dict, safe: dict, now: float, fingerprint: bytes, epoch: str):
+    """The slow part of a poll, once per STORE_S: run metadata and configuration.
 
-    `epoch` and `m` are the model's engine start key and table suffix (Collector.epoch_key, tiers.model_suffix).
+    `epoch` is the model's engine start key (Collector.epoch_key).
     Returns where the configuration came from, or None when the response had none.
     """
     counters = [live.get(k) if is_number(live.get(k)) else None for k in STEP_COUNTERS]
     version = live.get('version') if isinstance(live.get('version'), (str, int, float)) else None
     config, source = config_snapshot(live)
-    tiers.prune(c, now, m)
     c.execute('INSERT OR IGNORE INTO engine_meta VALUES (?,?,?,?,?,?,?)', (now, epoch, version, *counters))
     if config is not None and epoch.split('@')[0] not in db.NO_EPOCH:
         inserted = c.execute('INSERT OR IGNORE INTO config VALUES (?,?,?,?)',
@@ -178,15 +204,15 @@ class Collector:
 
     The first model registered (tiers.model_suffix) keeps the plain tables and epoch keys. Any other
     model has its own table suffix, and its epoch keys end in '@<model>': two engines can start in the
-    same second, and each numbers its requests from 1. the configured model feeds the view's `latest` (the tiles).
+    same second, and each numbers its requests from 1. Only storage tells them apart: every model feeds
+    the view's `latest` (the tiles).
     """
 
-    def __init__(self, cfg: Config, fingerprint: bytes, model: str | None = None, primary: str | None = None):
+    def __init__(self, cfg: Config, fingerprint: bytes, model: str):
         self.cfg, self.fingerprint = cfg, fingerprint
         self.db, self.http = db.Kept(), keepalive.Client()  # used only by the poll thread
         self.view = state.view(cfg.server_id)
-        self.model = model or cfg.model
-        self.tiles = self.model == (primary or cfg.model)  # the primary model feeds the tiles
+        self.model = model
         with db.connect() as c:
             self.m = tiers.model_suffix(c, self.model)
         self.held = tiers.Held(self.db, self.m)
@@ -209,9 +235,9 @@ class Collector:
 
     def show(self, t: float, safe: dict) -> None:
         """Send this model's running requests, at engine time `t`, to the live stream."""
-        self.view.latest_by_model[self.model] = (t, safe)
-        if self.tiles:
-            self.view.latest = safe
+        with self.view.lock:
+            self.view.latest_by_model[self.model] = (t, safe)
+        show_tiles(self.view)
         self.snapshot = {'t': t, **{k: safe.get(k) for k in state.LIVE_KEYS}, 'requests': safe.get('requests', [])}
         state.publish_live(self.view, self.model, self.snapshot, self.cfg.live_interval_s)
 
@@ -267,8 +293,7 @@ class Collector:
         history = fetch_history(self.cfg, self.model, since, timeout, self.http)
         now = self.last_ok = time.time()
         live = history.get('live') or {}
-        if self.tiles:
-            self.view.status.update(ok=True, last=now, error=None)
+        self.view.status.update(ok=True, last=now, error=None)
         if live.get('started_at') is not None:
             epoch = self.epoch_key(live['started_at'])
             if self.epoch is not None and epoch != self.epoch:
@@ -303,9 +328,9 @@ class Collector:
                 db.insert_requests(c, finished)
                 record_starts(c, epoch, new, cursor)
                 record_waits(c, epoch, new_waits, cursor)
-                if store and (source := store_run(c, live, safe, now, self.fingerprint, epoch, self.m)):
+                if store and (source := store_run(c, live, safe, now, self.fingerprint, epoch)):
                     self.view.status['config_source'] = source
-                if store and self.tiles:  # the configured model is always polled; version and start are the engine's
+                if store:  # version and start are the engine's: every model reports the same, and only changes are logged
                     record_engine_settings(c, now, live)
         self.cursor, self.catch_up = cursor, False
         self.held.add(readings)
@@ -329,14 +354,13 @@ def poll_forever(collector: Collector, stop: threading.Event) -> None:
         try:
             collector.poll()
             errors, failures = {}, 0
-            if not collector.tiles:
-                model_error(collector.view, collector.model, None)
+            model_error(collector.view, collector.model, None)
         except Exception as e:  # noqa: BLE001 - any failure must keep the collector alive and visible
             failures += 1
-            if collector.tiles:
+            model_error(collector.view, collector.model, str(e))
+            # The server is down only when no model has answered for a while.
+            if time.time() - collector.view.status.get('last', -math.inf) >= STALE_S:
                 collector.view.status.update(ok=False, error=str(e))
-            else:
-                model_error(collector.view, collector.model, str(e))
             collector.failed(time.time())
             report(errors, collector.model, e)
         # While the engine is down, each failure doubles the wait, up to BACKOFF_MAX_S.
@@ -348,6 +372,9 @@ def poll_forever(collector: Collector, stop: threading.Event) -> None:
         report(errors, collector.model, e)
     model_error(collector.view, collector.model, None)
     state.publish_live(collector.view, collector.model, None, interval)  # unloaded: nothing runs there
+    with collector.view.lock:
+        collector.view.latest_by_model.pop(collector.model, None)
+    show_tiles(collector.view)
 
 
 def model_error(view: state.View, model: str, error: str | None) -> None:
@@ -361,48 +388,57 @@ def model_error(view: state.View, model: str, error: str | None) -> None:
         view.status['model_errors'] = errors
 
 
-def collect_forever(cfg: Config):
-    """Poll the configured model and every other resident model, each with its own Collector and thread.
+def prune_models(now: float) -> None:
+    """Apply retention to every stored model, loaded or not."""
+    with db.connect() as c:
+        for suffix in tiers.model_suffixes(c).values():
+            tiers.prune(c, now, suffix)
 
-    Checks the resident models every MODELS_S. A model that is no longer resident stops being polled.
+
+def collect_forever(cfg: Config):
+    """Poll every model the engine serves, each with its own Collector and thread.
+
+    Checks the served models every MODELS_S. A model that is no longer resident stops being polled.
+    Each check also prunes the old samples of every stored model.
     """
     view = state.view(cfg.server_id)
     running: dict = {}  # model -> (stop event, thread) of its poll
     stopping: dict = {}  # model -> a stopped thread that may still finish its last poll
     errors: dict = {}
-    primary = cfg.model  # empty when servers.json names no model: found from the engine below
     while True:
         try:
-            resident = resident_models(cfg)
-            model_error(view, '/v1/models', None)
+            resident, status = served_models(cfg)
+            failed = None
         except Exception as e:  # noqa: BLE001 - keep polling the models seen last
-            resident = set(running) - {primary}
-            model_error(view, '/v1/models', str(e))
+            resident, status, failed = set(running), {}, str(e)
             report(errors, '/v1/models', e)
-        if not primary:
-            # The model that already owns the plain tables, else the first resident one. It then stays.
-            with db.connect() as c:
-                primary = tiers.plain_model(c) or (sorted(resident)[0] if resident else '')
-        # The primary model first, so that on a new database it gets the plain tables.
-        for model in ([primary] if primary else []) + sorted(resident - {primary}):
+        model_error(view, '/v1/models', failed)
+        try:
+            prune_models(time.time())
+        except sqlite3.Error as e:  # the next check tries again
+            report(errors, 'retention', e)
+        if not resident and not running:
+            # No model to poll: the server is up or down as the model list says.
+            view.latest = {k: status[k] for k in state.LIVE if k in status}
+            view.status.update(ok=failed is None, error=failed, **({} if failed else {'last': time.time()}))
+            state.stream.notify()
+        for model in sorted(resident):
             if model in running:
                 continue
             if model in stopping and stopping[model].is_alive():
                 continue  # its old thread would remove the new thread's live rows when it ends
             stopping.pop(model, None)
             try:
-                collector = Collector(cfg, db.fingerprint_key(), model, primary)
+                collector = Collector(cfg, db.fingerprint_key(), model)
             except Exception as e:  # noqa: BLE001 - try again at the next check
                 report(errors, model, e)
-                if model == primary:
-                    break  # no other model may take the plain tables first
                 model_error(view, model, str(e))
                 continue
             stop = threading.Event()
             thread = threading.Thread(target=poll_forever, args=(collector, stop), daemon=True, name=f'engine {model}')
             thread.start()
             running[model] = (stop, thread)
-        for model in [m for m in running if m != primary and m not in resident]:
+        for model in [m for m in running if m not in resident]:
             stop, stopping[model] = running.pop(model)
             stop.set()
         time.sleep(MODELS_S)

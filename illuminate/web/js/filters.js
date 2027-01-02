@@ -62,23 +62,27 @@ export function mountFilters(root, data) {
 }
 
 export function activeCount(filters) {
-  return Object.entries(filters).filter(([k, v]) => v !== DEFAULT_FILTERS[k]).length;
+  // The model has its own menu in the top bar, so it is not counted here.
+  return Object.entries(filters).filter(([k, v]) => k !== 'model' && v !== DEFAULT_FILTERS[k]).length;
 }
 
 export function filtersHtml(data, f) {
   const versions = (data.versions || []).map((v) => opt(v, v, f.version)).join('');
-  const epochs = (data.epochs || []).map((e) => opt(e.epoch, `${e.version} · ${timeText(e.ts)}`, f.epoch)).join('');
   const a = data.activity;
-  // A choice only with several models. The default is the model with the most requests in the range.
+  // The top bar chooses the model. Without a choice, one engine start is listed once, not once per model.
   const m = data.models || {};
-  const several = (m.available || []).length > 1;
+  const merged = m.selected == null && (m.available || []).length > 1;
+  const starts = new Set();
+  const epochs = (data.epochs || []).filter((e) => {
+    const start = merged ? String(e.epoch).split('@')[0] : e.epoch;
+    return !starts.has(start) && starts.add(start);
+  }).map((e) => opt(e.epoch, `${e.version} · ${timeText(e.ts)}`, f.epoch)).join('');
   const tokens = data.tab === 'Tokens';
   const sampleOnly = tokens ? ' hidden' : '';
-  const models = several ? `<label>Model<select id="fModel">${opt('', tokens ? 'All models' : `Most requests (${m.selected})`, f.model)}${
-    m.available.map((name) => opt(name, name, f.model)).join('')}</select></label>` : '';
-  const shared = several && !tokens ? ` · Model ${esc(m.selected)} · another model worked in ${esc(fmt(m.shared_pct, 1))}% of the range` : '';
+  const shared = m.selected && (m.available || []).length > 1 && !tokens
+    ? ` · Model ${esc(m.selected)} · another model worked in ${esc(fmt(m.shared_pct, 1))}% of the range` : '';
   return `<div class="form-grid">
-  ${models}<label${sampleOnly}>Averaging<select id="fMode">${opt('active', 'Active only (skip idle zeros)', f.mode)}${opt('all', 'All samples', f.mode)}${opt('trimmed', 'Active, trim 5% outliers', f.mode)}</select></label>
+  <label${sampleOnly}>Averaging<select id="fMode">${opt('active', 'Active only (skip idle zeros)', f.mode)}${opt('all', 'All samples', f.mode)}${opt('trimmed', 'Active, trim 5% outliers', f.mode)}</select></label>
   <label>Engine version<select id="fVersion">${opt('', 'All', f.version)}${versions}</select></label>
   <label>Engine start<select id="fEpoch">${opt('', 'All', f.epoch)}${epochs}</select></label>
   <label${sampleOnly}>Running requests<input id="fConcurrent" type="number" min="0" max="256" value="${esc(f.concurrent)}" placeholder="any"></label>
@@ -90,8 +94,8 @@ ${settingsHtml(data.setting_options, f)}
 <p class="muted">${tokens ? 'Token totals follow model, engine version, engine start and setting filters.' : '"Active only" leaves out zero throughput samples, so decode and prefill means show speed while working. Queue, memory and hardware metrics always include every sample. Version, start and setting filters also apply to finished requests. Wall power and CPU power charts ignore the filters. To see wall power per setting value, use the comparison on the Analysis tab.'}</p>`;
 }
 
-export function readFilters(root) {
+export function readFilters(root, model = '') {
   const v = (id) => root.querySelector('#' + id).value;
   return { mode: v('fMode'), version: v('fVersion'), epoch: v('fEpoch'), concurrent: v('fConcurrent'), workload: v('fWorkload'),
-    model: root.querySelector('#fModel')?.value ?? '', settings: root.querySelector('#fSettings')?.value ?? '' };
+    model, settings: root.querySelector('#fSettings')?.value ?? '' };
 }

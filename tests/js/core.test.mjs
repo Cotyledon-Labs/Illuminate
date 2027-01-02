@@ -336,22 +336,27 @@ test('filters', () => {
   assert.doesNotMatch(html, /fModel/);  // one model: no choice
 });
 
-test('a model choice shows once there are several models', () => {
+test('the filter panel leaves the model choice to the top bar and says which model the charts show', () => {
   const data = { models: { available: ['flashnext', 'other'], selected: 'other', shared_pct: 12.5 } };
   const html = filtersHtml(data, DEFAULT_FILTERS);
-  assert.match(html, /<option value="" selected>Most requests \(other\)<\/option>/);
-  assert.match(html, /<option value="flashnext">flashnext<\/option>/);
+  assert.doesNotMatch(html, /fModel/);
   assert.match(html, /Model other · another model worked in 12.5% of the range/);
+  assert.doesNotMatch(filtersHtml({ models: { ...data.models, selected: null } }, DEFAULT_FILTERS), /another model worked/);
   const tokens = filtersHtml({ ...data, tab: 'Tokens' }, DEFAULT_FILTERS);
-  assert.match(tokens, /<option value="" selected>All models<\/option>/);
   assert.match(tokens, /<label hidden>Averaging/);
-  assert.doesNotMatch(tokens, /another model worked|Most requests|fFrom/);
+  assert.doesNotMatch(tokens, /another model worked|fFrom/);
   const root = new FakeElement();
   for (const id of ['fMode', 'fVersion', 'fEpoch', 'fConcurrent', 'fWorkload']) root.children['#' + id] = { value: '' };
-  root.children['#fModel'] = { value: 'flashnext' };
-  assert.equal(readFilters(root).model, 'flashnext');
+  assert.equal(readFilters(root, 'flashnext').model, 'flashnext');
+  assert.equal(activeCount({ ...DEFAULT_FILTERS, model: 'other' }), 0);
   const q = new URLSearchParams(dashboardQuery({ tab: 'Overview', range: { hours: 1 }, filters: { ...DEFAULT_FILTERS, model: 'other' } }));
   assert.equal(q.get('model'), 'other');
+});
+
+test('each engine start is listed once when every model is shown', () => {
+  const epochs = [{ epoch: 'e1', version: '3', ts: 1 }, { epoch: 'e1@other', version: '3', ts: 2 }];
+  const html = filtersHtml({ epochs, models: { available: ['a', 'other'], selected: null } }, DEFAULT_FILTERS);
+  assert.equal([...html.matchAll(/value="e1/g)].length, 1);
 });
 
 test('the query names the server, and leaves it out when there is none', () => {
