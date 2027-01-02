@@ -163,6 +163,7 @@ def plain_model(c):
 
 
 MERGED = '_all'  # the suffix of the views that hold every model's rows (merge_models)
+FIRSTS = '_firsts'  # with an engine table's name: the first time in each merged model's table
 
 
 def merge_models(c, suffixes: list) -> str:
@@ -177,6 +178,11 @@ def merge_models(c, suffixes: list) -> str:
             for table, cols in tables)
         c.execute(f'DROP VIEW IF EXISTS temp.{name}{MERGED}')
         c.execute(f'CREATE TEMP VIEW {name}{MERGED} AS {parts}')
+        if name.startswith('engine_'):
+            # min(ts) over the view above reads every row. Each table's own first row comes from its index.
+            firsts = ' UNION ALL '.join(f'SELECT min(ts) AS ts FROM {name}{s}' for s in suffixes)
+            c.execute(f'DROP VIEW IF EXISTS temp.{name}{FIRSTS}')
+            c.execute(f'CREATE TEMP VIEW {name}{FIRSTS} AS {firsts}')
     return MERGED
 
 
@@ -472,7 +478,7 @@ def hist_counts(c, keys, start: float, end: float, m: str = '') -> dict:
     the 1 s rows. Once 1 s rows are gone (after 30 days), the partial hours at the edges count whole.
     """
     # 1 s rows cover the range unless pruning removed them: coarser rows exist from before the first one.
-    first = c.execute(f'SELECT min(ts) FROM engine_1s{m}').fetchone()[0]
+    first = first_second(c, m)
     pruned = c.execute(f'SELECT 1 FROM engine_5s{m} WHERE ts<? LIMIT 1',
                        (math.inf if first is None else math.floor(first / 5) * 5,)).fetchone()
     if first is not None and (not pruned or start >= first):
@@ -541,8 +547,17 @@ def last_complete(c, m: str = '') -> float | None:
     return None if last is None else last + 1
 
 
+def _first(c, table: str, m: str) -> float | None:
+    return c.execute(f'SELECT min(ts) FROM {table}{FIRSTS if m == MERGED else m}').fetchone()[0]
+
+
+def first_second(c, m: str = '') -> float | None:
+    """The time of the oldest 1 s row."""
+    return _first(c, 'engine_1s', m)
+
+
 def first_ts(c, m: str = '') -> float | None:
-    values = [c.execute(f'SELECT min(ts) FROM {table}{m}').fetchone()[0] for _, table, _ in TIERS]
+    values = [_first(c, table, m) for _, table, _ in TIERS]
     values = [v for v in values if v is not None]
     return min(values) if values else None
 

@@ -72,7 +72,9 @@ def answer(route: str, q: dict):
                                       (start, end, limit + 1, offset))
             return _page(rows, start, end, offset, limit, lambda r: r)
         if route in ('live', 'experts', 'kv'):
-            latest = state.view(db.current_server()).latest_by_model
+            view = state.view(db.current_server())
+            with view.lock:  # each model's poll thread changes it
+                latest = dict(view.latest_by_model)
             if q.get('model'):
                 ts, live = latest.get(_model(c, q).name, (None, {}))
             else:

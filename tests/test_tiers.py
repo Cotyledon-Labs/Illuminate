@@ -341,3 +341,17 @@ class HeldTests(DbTest):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MergedModelTests(DbTest):
+    def test_the_first_time_of_merged_models_reads_an_index_not_every_row(self):
+        with db.connect() as c:
+            suffixes = [tiers.model_suffix(c, name) for name in ('a', 'b')]
+            tiers.write(c, [(5000 + i, {'decode': 1}) for i in range(5000)], 10000, m=suffixes[0])
+            tiers.write(c, [(9000 + i, {'decode': 1}) for i in range(5000)], 14000, m=suffixes[1])
+        with db.connect() as c:
+            merged = tiers.merge_models(c, suffixes)
+            steps = []
+            c.set_progress_handler(lambda: steps.append(1), 100)
+            self.assertEqual((tiers.first_ts(c, merged), tiers.first_second(c, merged)), (3600, 5000))  # the hour row starts earlier
+            self.assertLess(len(steps), 20)  # a scan of the 10000 rows takes hundreds
